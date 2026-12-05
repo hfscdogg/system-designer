@@ -362,6 +362,18 @@ describe("Google Chat → scope approval vertical slice", () => {
     expect(await t.store.listRunsForPerson("zack")).toHaveLength(0);
   });
 
+  it("answers \"hi\", \"test\" or a bare mention with an example request, without opening a run (Dec 4 review: 11 of 25 stale runs)", async () => {
+    const t = await setup([completeExtraction()]);
+    for (const text of ["hi", "Hi", "test", "@System Designer", "Hi TEST JOB", "hello there!"]) {
+      expect((await t.send(chatMessage(text))).body, text).toMatchObject({ text: expect.stringContaining("For example:") });
+    }
+    expect(await t.store.listRunsForPerson("zack")).toHaveLength(0);
+    // A real request still starts a run.
+    await t.send(chatMessage("Hi, Smith security upgrade"));
+    expect(await t.store.listRunsForPerson("zack")).toHaveLength(1);
+    expect(t.receipts()).toHaveLength(1);
+  });
+
   it("blocks the build when no D-Tools record can be read, and keeps the run for review", async () => {
     // One missing record lists its device to price (below); with none readable there is no budget to make.
     const t = await setup([completeExtraction()], [], { catalog: {} });

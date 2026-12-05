@@ -84,7 +84,7 @@ describe("patterns", () => {
   it("ships Livewire's standard D-Tools records for every role, and no invented service records", async () => {
     const patterns = await loadPatterns();
     expect(patterns.map((p) => p.pattern)).toEqual([
-      "access_control", "home_automation", "home_network", "home_theater", "lighting_control", "linear_lighting", "motorized_shades", "prewire",
+      "access_control", "home_automation", "home_network", "home_theater", "lighting_control", "linear_lighting", "motorized_shades", "power", "prewire",
       "security_modernization", "smart_locks", "surveillance", "tv_media", "video_doorbell", "whole_home_audio",
     ]);
     for (const p of patterns) {
@@ -4125,5 +4125,107 @@ describe("Henry's follow-ups (2026-11-23)", () => {
     expect(await sub("1 white Sonos Sub Mini")).toBe("97aa761a-e027-40d9-8c41-660fe83280ae");
     expect(await sub("Sonos Sub Mini in white")).toBe("97aa761a-e027-40d9-8c41-660fe83280ae");
     expect(await sub("1 x sonos mini sub")).toBe("5f22b53e-43f6-42ce-b106-d740ba53ba64");
+  });
+});
+
+// Henry's picks from the Dec 4 usage review (2026-12-05): runs that stalled or failed on cabling, power and kept gear.
+describe("stalled and failing runs (2026-12-05)", () => {
+  async function job(o: Parameters<typeof approvedScope>[0]) {
+    const patterns = await loadPatterns();
+    const { scope } = approvedScope({ existing_equipment: { status: "none", retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null, ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    return { scope, pattern, selection: materialize(scope, pattern, []) };
+  }
+  const quantities = (s: ReturnType<typeof materialize>) => Object.fromEntries(s.lines.map((l) => [l.role, l.quantity]));
+
+  it("Marshall's Jeff German job: one retrofit run of Cat6 is one drop, with no enclosure, counted or not", async () => {
+    // run_275f14bf priced 12 jacks, 450 ft of Cat6 and a 42" enclosure for one access point drop, and the revision
+    // "this is only 1 run of cat6 in an existing home" couldn't be applied.
+    const said = { functional_systems: ["structured cabling"], project_type: "Retrofit in an existing home" };
+    for (const o of [
+      { requested_changes: ["Retrofit cat6 jack in 2nd floor for a wifi access point"] },
+      { requested_changes: ["Retrofit cat6 jack in 2nd floor for a wifi access point", "This is only 1 run of cat6 in an existing home"], requested_quantities: [{ item: "Cat6 runs", quantity: 1 }] },
+    ]) {
+      const { selection } = await job({ ...said, ...o });
+      expect(quantities(selection), JSON.stringify(o)).toEqual({ data_drop: 2, cat6_cable: 75 });
+    }
+    // Drops for several places keep the minimum to verify.
+    const rooms = await job({ ...said, requested_changes: ["Retrofit a cat6 jack in each bedroom"] });
+    expect(quantities(rooms.selection).data_drop).toBe(12);
+  });
+
+  it("an enclosure the request keeps is not priced again, and drops added beside it still get their cable", async () => {
+    const kept = await job({ functional_systems: ["structured cabling"], requested_changes: ["Add 4 Cat6 drops", "Keep the existing structured media enclosure"], requested_quantities: [{ item: "Cat6 drops", quantity: 4 }] });
+    expect(quantities(kept.selection)).toEqual({ data_drop: 4, cat6_cable: 300 });
+    expect(kept.selection.to_verify.some((v) => /enclosure \(retained: keep the existing structured media enclosure\)/.test(v))).toBe(true);
+    const replaced = await job({ functional_systems: ["structured cabling"], requested_changes: ["Add 4 Cat6 drops", "Replace the existing structured media enclosure with a new one"], requested_quantities: [{ item: "Cat6 drops", quantity: 4 }] });
+    expect(quantities(replaced.selection).media_enclosure).toBe(1);
+    // An add-on to a home with its enclosure on the kept list: the 4 drops' cable is priced with them.
+    const addOn = await job({
+      functional_systems: ["structured cabling"],
+      existing_equipment: { status: "described", retained: ["existing structured media panel"], removed_or_replaced: [] },
+      requested_changes: ["Add 4 Cat6 drops"],
+      requested_quantities: [{ item: "Cat6 drops", quantity: 4 }],
+    });
+    expect(quantities(addOn.selection)).toMatchObject({ cat6_cable: 300 });
+    expect(quantities(addOn.selection).media_enclosure).toBeUndefined();
+  });
+
+  it("Dillon's Malcolm Gray job: prewired camera locations and \"no need for a new run\" price no cable run", async () => {
+    // run_3bb13ad3 (revision 4) added a $358 low-voltage cable run allowance for "No need for a new run".
+    const { selection } = await job({
+      functional_systems: ["video surveillance"],
+      requested_changes: ["Install three Luma PoE cameras and a local NVR", "All camera locations are prewired", "No need for a new cable run; Cat 6 will be prepared at the camera locations"],
+      requested_quantities: [{ item: "Luma PoE cameras", quantity: 3 }],
+    });
+    expect(selection.labor_allowances.map((a) => a.key)).not.toContain("wiring_run");
+    const asked = await job({ functional_systems: ["video surveillance"], requested_changes: ["Install 2 turret cameras", "Run a new cable run to the garage camera"] });
+    expect(asked.selection.labor_allowances.map((a) => a.key)).toContain("wiring_run");
+    // "Locations are prewired" is pre-wire that's done: no structured wiring is priced.
+    const { scope } = approvedScope({ functional_systems: ["structured cabling", "video surveillance"], requested_changes: ["All camera locations are prewired", "Install 3 cameras"] });
+    expect(scope.functional_systems).not.toContain("structured_wiring");
+  });
+
+  it("hours the rep states in the request set the labor; a per-device rate doesn't", async () => {
+    for (const said of ["Labor: 3 hours", "about 3 hours of labor", "a 3 hour install"]) {
+      const { selection } = await job({ functional_systems: ["TV"], requested_changes: ["Mount a 65-inch TV", said] });
+      expect(selection.labor, said).toMatchObject({ hours: 3, set_by_rep: true });
+    }
+    const asked = await job({ functional_systems: ["TV"], requested_changes: ["Mount a 65-inch TV"], unresolved_questions: ["Estimate 4 hours of labor"] });
+    expect(asked.selection.labor?.hours).toBe(4);
+    const rate = await job({ functional_systems: ["video surveillance"], requested_changes: ["Install 2 turret cameras", "Labor is 2 hours per camera"] });
+    expect(rate.selection.labor?.set_by_rep).toBeUndefined();
+    const monitoring = await job({ functional_systems: ["video surveillance"], requested_changes: ["Install 2 turret cameras with 24 hour recording"] });
+    expect(monitoring.selection.labor?.set_by_rep).toBeUndefined();
+  });
+
+  it("Dillon's Hathaway job: Wiremold and in-wall boxes are the power pattern's, alone or beside a TV", async () => {
+    // run_d230a1ad (2026-12-01) blocked: "no single approved architecture pattern covers power management".
+    const dec1 = await job({
+      client: "Sara & Brantley Hathaway",
+      functional_systems: ["power management"],
+      requested_changes: ["Make it Wiremold C210, White CordMate II Kit, and 2 Livewire Electrical In-Wall Enclosure & Outlet Addon Package"],
+      requested_quantities: [{ item: "Livewire Electrical In-Wall Enclosure & Outlet Addon Package", quantity: 2 }, { item: "Wiremold C210 White CordMate II Kit", quantity: 1 }],
+    });
+    expect(dec1.pattern.pattern).toBe("power");
+    expect(quantities(dec1.selection)).toEqual({ cord_raceway: 1, recessed_box: 2 });
+    expect(dec1.selection.unresolved).toEqual([]);
+    // Beside a TV: the cord kit is priced as the Wiremold Livewire buys, not a 6-hour conduit run.
+    const tv = await job({ functional_systems: ["TV"], requested_changes: ["Mount the client's 65-inch TV on a tilt mount", "Wiremold C210 White CordMate II Kit x2", "Add an outlet behind the TV"], requested_quantities: [{ item: "Wiremold C210 White CordMate II Kit", quantity: 2 }] });
+    expect(tv.pattern.pattern).toBe("power+tv_media");
+    expect(quantities(tv.selection)).toMatchObject({ cord_raceway: 2 });
+    expect(tv.selection.labor_allowances.map((a) => a.key)).toEqual(["electrical_outlet"]);
+    // A conduit run is still a conduit run.
+    const conduit = await job({ functional_systems: ["TV"], requested_changes: ["Mount a 65-inch TV", "Run conduit from the house to the patio"] });
+    expect(conduit.selection.labor_allowances.map((a) => a.key)).toEqual(["conduit"]);
+  });
+
+  it("an outlet-only job is the power pattern's outlet allowance, whatever the model called the system", async () => {
+    for (const functional_systems of [["electrical"], ["Electrical outlet installation"]]) {
+      const { pattern, selection } = await job({ functional_systems, requested_changes: ["Add an outlet behind the TV"] });
+      expect(pattern.pattern, functional_systems[0]).toBe("power");
+      expect(selection.labor_allowances.map((a) => a.key)).toEqual(["electrical_outlet"]);
+      expect(selection.unresolved).toEqual([]);
+    }
   });
 });

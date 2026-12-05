@@ -284,6 +284,23 @@ function customerOwned(scope: ScopeDraftV1, role: RoleSpec): string | undefined 
   return undefined;
 }
 
+/**
+ * The request's words when a change keeps this device in place ("keep the existing structured media enclosure", "reuse the
+ * current alarm panel", "add 4 drops to the existing enclosure"), unless the same change replaces or removes it. Only the
+ * critical roles a job is built around (an enclosure, a panel, a switch): the rest are kept through the retained list.
+ */
+function keptInChanges(scope: ScopeDraftV1, role: RoleSpec): string | undefined {
+  if (!role.critical) return undefined;
+  for (const text of requestTexts(scope)) {
+    if (/\b(replac|swap|remov|upgrad|new)\w*\b/.test(text)) continue;
+    const term = (role.retained_match ?? []).find((m) =>
+      new RegExp(String.raw`\b(?:keep|keeps|keeping|kept|reuse|reusing|existing|current)\b(?:\s+[\w'’-]+){0,3}?\s+${escape(fold(m))}(s|es)?\b`).test(text),
+    );
+    if (term) return text.trim();
+  }
+  return undefined;
+}
+
 /** Integrating a device is connecting the customer's own: "thermostat integration", "integrate the existing thermostats". */
 const INTEGRATION = /\bintegrat(e|es|ed|ing|ion)\b/;
 /**
@@ -513,7 +530,20 @@ function namedAsOne(scope: ScopeDraftV1, role: RoleSpec): boolean {
   const terms = [...roleTerms(role), ...(role.count_terms ?? []).map(fold)].map(escape);
   const plural = terms.some((t) => new RegExp(`\\b${t}(s|es)\\b`).test(text) || new RegExp(`\\b(\\d+|two|three|four|five|six|several|multiple)\\s+(?:[\\w-]+\\s+){0,2}${t}`).test(text));
   if (plural) return false;
-  return terms.some((t) => new RegExp(`\\b(a|an|the|one|single)\\s+(?:[\\w-]+\\s+){0,2}${t}\\b(?!\\s+(system|package|setup|network|zones?))`).test(text));
+  // "A jack in each bedroom" is one per place, not one.
+  return terms.some((t) => new RegExp(`\\b(a|an|the|one|single)\\s+(?:[\\w-]+\\s+){0,2}${t}\\b(?!\\s+(system|package|setup|network|zones?))(?![^|]*\\b(each|every)\\b)`).test(text));
+}
+
+/** The changes name this role only in the singular, never counted, plural or spread over places ("each room", "all bedrooms"). */
+function namedOnlySingular(scope: ScopeDraftV1, role: RoleSpec): boolean {
+  const terms = [...roleTerms(role), ...(role.count_terms ?? []).map(fold)].map(escape);
+  const naming = changes(scope).filter((t) => terms.some((term) => new RegExp(`\\b${term}(s|es)?\\b`).test(t)));
+  if (!naming.length) return false;
+  return !naming.some(
+    (t) =>
+      /\b(each|every|all|per|several|multiple|various)\b/.test(t) ||
+      terms.some((term) => new RegExp(`\\b${term}(s|es)\\b`).test(t) || new RegExp(`\\b(\\d+|two|three|four|five|six)\\s+(?:[\\w-]+\\s+){0,2}${term}`).test(t)),
+  );
 }
 
 const MOVE = /^(move|moving|relocate|relocating|reinstall|remount)\b/;
@@ -1164,7 +1194,9 @@ export function materialize(given: ScopeDraftV1, pattern: PatternSpec, namedProd
     // A PoE switch for the wired cameras an add-on prices still comes with them: they need its power (Zack's Bowen-Rees job, 2026-10-23).
     const powersNew =
       !!role.powers && !scope.retained_equipment.some((e) => role.powers!.unless_kept.some((t) => hasWord(fold(e), fold(t)))) && candidates.some((r) => role.powers!.roles.includes(r.role) && names(r));
-    if (addOn && !names(role) && !ownSystemRequested && !powersNew) continue;
+    // The cable for the drops an add-on prices comes with them ("Add 4 Cat6 drops" beside an existing enclosure).
+    const cableForNamed = !!role.stated_length_per && candidates.some((r) => role.stated_length_per!.includes(r.role) && names(r));
+    if (addOn && !names(role) && !ownSystemRequested && !powersNew && !cableForNamed) continue;
     if (addOn && powersNew && !names(role)) poweredOnly.add(role.role);
     // A stated count of the device ("3 doors" of contacts) asks for it too, and so does existing alarm
     // gear the rep says stays (it is field-tested before reuse).
@@ -1205,7 +1237,7 @@ export function materialize(given: ScopeDraftV1, pattern: PatternSpec, namedProd
     included.push(role);
 
     const retained = role.retained_match?.length
-      ? (scope.retained_equipment.find((e) => role.retained_match!.some((t) => fold(e).includes(fold(t)))) ?? customerOwned(scope, role) ?? integrated(scope, role))
+      ? (scope.retained_equipment.find((e) => role.retained_match!.some((t) => fold(e).includes(fold(t)))) ?? customerOwned(scope, role) ?? integrated(scope, role) ?? keptInChanges(scope, role))
       : undefined;
     // A device list that lists the role settles it (wantsNew reads the list); otherwise a new TV or a requested product
     // the sentences name beside the kept one is ours.
@@ -1321,7 +1353,9 @@ export function materialize(given: ScopeDraftV1, pattern: PatternSpec, namedProd
     }
     // "The amplifier" is the rep's own count of one, like a stated count: nothing left to verify.
     const baseQty = "qty" in role.quantity ? role.quantity.qty : 1;
-    const asOne = minimum && baseQty > 1 && namedAsOne(scope, role);
+    // A retrofit drop named once, with no count ("retrofit a Cat6 jack for a Wi-Fi access point"), is one drop, not the
+    // new-construction minimum of six (Marshall's Jeff German job, 2026-11-11: one run priced as 12 jacks, 450 ft and an enclosure).
+    const asOne = minimum && baseQty > 1 && (namedAsOne(scope, role) || (retro && !!role.retrofit_units && namedOnlySingular(scope, role)));
     // A fished drop is terminated at both ends: two jacks per drop, each with its install time (2 h a retrofit drop).
     const perUnit = retro && role.retrofit_units && !product ? role.retrofit_units.units : 1;
     const baseVerify = asOne ? null : moved && verify ? `${verify}; includes ${moved} for moved existing equipment (confirm wall and power in the new room)` : verify;
@@ -1682,7 +1716,8 @@ export function materialize(given: ScopeDraftV1, pattern: PatternSpec, namedProd
   // Labor-only allowances the request mentions (framing a niche), priced as hours at the pattern's labor rate.
   const extras = (pattern.labor_extras ?? []).filter((x) => mentioned(scope, x.mentions)).map((x) => x.id);
   // Hours the rep set in a revision, or the crew and days the request states, replace the estimate.
-  const crew = devices > 0 && !scope.labor_hours ? statedCrewHours(scope) : null;
+  // Hours the rep states for the job in the request ("Labor: 3 hours") win over the estimate too (Henry, 2026-12-04).
+  const crew = devices > 0 && !scope.labor_hours ? (statedCrewHours(scope) ?? statedLaborHours(scope)) : null;
   const repHours = scope.labor_hours ?? crew;
   const hours = !pattern.labor ? 0 : (repHours ?? (devices > 0 ? laborHoursFor(pattern, [...lines, ...suppliedLines], addOn, extras) : 0));
   const labor: Selection["labor"] =
@@ -2099,6 +2134,32 @@ function statedCrewHours(scope: ScopeDraftV1): number | null {
   return null;
 }
 
+/** Cable already at a location: "all camera locations are prewired", "Cat6 is already run to the TV", "existing cable run". */
+const PREWIRED_RUN = /\b(?:pre-?wired|already (?:wired|run|pulled|in place)|(?:existing|current) (?:cat ?6 |ethernet |low[- ]voltage )?(?:cable|wire|wiring)? ?runs?)\b[^,.;]*|[^,.;]*\b(?:will be|is|are) (?:prepared|provided|in place|already run)\b[^,.;]*/g;
+
+const HOURS = String.raw`(\d+(?:\.\d+)?)\s*(?:-\s*)?(?:hours?|hrs?\.?)`;
+/** The job's labor hours as the rep states them: "Labor: 3 hours", "about 4 hours of labor", "a 6 hour install". Never per device. */
+const LABOR_HOURS = [
+  new RegExp(String.raw`\b(?:labor|labour|install(?:ation)? time|install labor)\b\s*(?:[:=-]|is|of|at|to|should be|will be|estimate[ds]?|approx(?:imately|\.)?|about|around|~)*\s*~?\s*${HOURS}\b`),
+  new RegExp(String.raw`\b${HOURS}\s+(?:of\s+)?(?:labor|labour|install(?:ation)? (?:time|labor)|work)\b`),
+  new RegExp(String.raw`\b${HOURS}\s+(?:job|install|installation)\b`),
+];
+const PER_DEVICE_HOURS = /\b(?:per|each|a|an)\s+(?!job\b|day\b)[a-z-]+\b|\bper\b/;
+
+function statedLaborHours(scope: ScopeDraftV1): number | null {
+  for (const t of [...requestTexts(scope), ...scope.unresolved_questions.map(fold)]) {
+    for (const re of LABOR_HOURS) {
+      const m = re.exec(t);
+      if (!m) continue;
+      // "2 hours per camera" or "1 hour each" is a rate, not the job's total.
+      if (PER_DEVICE_HOURS.test(t.slice(m.index + m[0].length, m.index + m[0].length + 20).replace(/^\s*(of\s+)?(labor|labour|work)\b/, ""))) continue;
+      const hours = Number(m[1]);
+      if (hours > 0 && hours <= 200) return hours;
+    }
+  }
+  return null;
+}
+
 /** A change the request wants priced on its own line ("priced separately", "as a separate price", "broken out"). */
 const SEPARATELY = /\b(?:priced|price|quoted?|listed|shown)\s+(?:out\s+)?separately\b|\bseparate(?:ly)?\s+(?:line|price|priced|quote)\b|\bbroken\s+out\b/;
 
@@ -2128,7 +2189,10 @@ function allowancesFor(
       // A system that covers the work still prices the runs the request wants priced separately, one line each.
       return a.key === "wiring_run" && separateRuns.length ? [{ ...a, texts: separateRuns, asked: true, run: undefined, quantity: separateRuns.length }] : [];
     }
-    const asks = (t: string) => any(t, a.mentions) && (!a.require || any(t, a.require)) && !any(t, a.exclude);
+    // Work the request says isn't needed asks for nothing: "No need for a new cable run" (Dillon's Malcolm Gray job,
+    // 2026-11-24: that revision added a cable run allowance to cameras whose locations were prewired).
+    const said = (t: string) => t.replace(NEGATED, " ").replace(PREWIRED_RUN, " ");
+    const asks = (t: string) => any(said(t), a.mentions) && (!a.require || any(said(t), a.require)) && !any(t, a.exclude);
     const fromRequest = [...allowanceTexts(scope), ...(a.from_questions ? scope.unresolved_questions.map(fold) : [])].filter(asks);
     const asking = [...fromRequest, ...uncovered].filter(asks);
     if (!asking.length) return [];
