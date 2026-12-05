@@ -11,7 +11,7 @@
   "services": [
     { "category": "installation", "label": "Installation", "product_id": null }
   ],
-  "labor": { "labor_type": "07LABOR1MAN", "base_hours": 0, "add_on_base_hours": 0, "hours_per_device": 0.5, "covers": ["design", "removal", "installation", "programming", "testing", "commissioning", "training", "project_management"], "basis": "PROPOSED, for Henry to confirm (2026-12-05): 0.5 h per cord channel kit and 1 h per recessed box, with no setup hours of their own, so the work adds only its own time beside a TV visit. A new outlet stays the 1 h electrical outlet allowance (Livewire Residential 15A Electrical Outlet Package: median 1 h on 160 packages)." },
+  "labor": { "labor_type": "07LABOR1MAN", "base_hours": 0, "add_on_base_hours": 0, "hours_per_device": 0.5, "covers": ["design", "removal", "installation", "programming", "testing", "commissioning", "training", "project_management"], "basis": "Henry approved 2026-12-05: 0.5 h per cord channel kit and 1 h per recessed box, with no setup hours of their own, so the work adds only its own time beside a TV visit. A new outlet stays the 1 h electrical outlet allowance (Livewire Residential 15A Electrical Outlet Package: median 1 h on 160 packages)." },
   "parts": { "product_id": "141236a5-8780-493e-a20d-106b7f71c5b4", "label": "Design & Delivery" },
   "assumptions": [
     "Cord channel is mounted on a finished wall surface; painting it to match is by others.",
