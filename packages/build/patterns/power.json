@@ -1,0 +1,24 @@
+{
+  "schema": "architecture_pattern_v1",
+  "pattern": "power",
+  "version": "2026-12-05.1",
+  "title": "Power and cord management",
+  "applies_when_any": ["electrical_power"],
+  "roles": [
+    { "role": "cord_raceway", "label": "Wiremold C210 CordMate II cord channel kit", "model": "C210", "mentions": ["wiremold", "wire mold", "wire molding", "wire mould", "cordmate", "cord mate", "cord cover", "cord channel", "cord organizer", "cord raceway"], "count_terms": ["wiremold", "wiremold kit", "wire mold", "wire mold kit", "cordmate", "cordmate kit", "cordmate ii kit", "cord mate", "cord cover", "cord channel"], "retained_match": ["wiremold", "wire mold", "cordmate"], "critical": false, "systems": ["electrical_power"], "product_id": "d5137da6-131f-46e4-8f97-9254daeb1b4d", "precedent": "livewire_standard", "quantity": { "kind": "minimum", "qty": 1, "verify": "one kit per surface cord run; confirm the route and length with the client" }, "location": "Per plan", "capability": "Paintable surface channel that hides a TV's power and signal cords where they can't go in the wall: the Wiremold Livewire buys (4 D-Tools purchase orders, 2024-2026; Dillon's Hathaway job asked for it by name)", "hours_each": 0.5, "escalate_if_unresolved": false },
+    { "role": "recessed_box", "label": "Strong VersaBox recessed in-wall box (14 x 14 in)", "model": "SM-RBX-14-WH", "mentions": ["versabox", "versa box", "recessed box", "recessed in-wall box", "in-wall box", "in-wall enclosure", "recessed enclosure", "recessed power", "recessed outlet", "recessed receptacle"], "count_terms": ["versabox", "versa box", "recessed box", "in-wall box", "in-wall enclosure", "recessed enclosure", "recessed outlet", "recessed receptacle"], "critical": false, "systems": ["electrical_power"], "product_id": "0e49f602-6071-401e-b28f-e379d02c4942", "precedent": "livewire_standard", "quantity": { "kind": "minimum", "qty": 1, "verify": "one box per TV location that needs recessed power and connections" }, "location": "Behind the TV", "capability": "Recessed box cut into the wall behind a TV for its power, surge protection and connections (Strong VersaBox, 2 D-Tools purchase orders, 2024-2026); the new outlet inside it is the electrical outlet allowance", "hours_each": 1, "escalate_if_unresolved": false }
+  ],
+  "services": [
+    { "category": "installation", "label": "Installation", "product_id": null }
+  ],
+  "labor": { "labor_type": "07LABOR1MAN", "base_hours": 0, "add_on_base_hours": 0, "hours_per_device": 0.5, "covers": ["design", "removal", "installation", "programming", "testing", "commissioning", "training", "project_management"], "basis": "Henry approved 2026-12-05: 0.5 h per cord channel kit and 1 h per recessed box, with no setup hours of their own, so the work adds only its own time beside a TV visit. A new outlet stays the 1 h electrical outlet allowance (Livewire Residential 15A Electrical Outlet Package: median 1 h on 160 packages)." },
+  "parts": { "product_id": "141236a5-8780-493e-a20d-106b7f71c5b4", "label": "Design & Delivery" },
+  "assumptions": [
+    "Cord channel is mounted on a finished wall surface; painting it to match is by others.",
+    "Power for a recessed box comes from a circuit with capacity at or near the TV location."
+  ],
+  "exclusions": [
+    "New circuits, panel work and permits unless listed.",
+    "Patching and painting."
+  ]
+}
