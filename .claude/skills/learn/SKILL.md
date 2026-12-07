@@ -43,6 +43,15 @@ WHERE created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
        OR ABS(final_quote_diff_pct) > 20 OR ARRAY_LENGTH(total_withheld) > 0)
 ORDER BY created_at;
 
+-- Accuracy: ours (before tax) vs the D-Tools opportunity price for the same client, newest run per thread.
+-- A name/date match, not a retainer link: check dtools_opportunities before calling a miss.
+SELECT client, pattern, subtotal_usd, dtools_price_usd, dtools_diff_pct,
+       ARRAY_TO_STRING(dtools_opportunities, ' + ') dtools_opportunities
+FROM `livewire-system-designer-deux.sd_runlog_prod.runs`
+WHERE dtools_diff_pct IS NOT NULL AND why != 'see the newer version of this budget'
+  AND created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+ORDER BY ABS(dtools_diff_pct) DESC;
+
 -- Money: retainers sent and paid
 SELECT COUNTIF(retainer_invoice IS NOT NULL) sent, COUNTIF(retainer_paid_at IS NOT NULL) paid,
        SUM(IF(retainer_paid_at IS NOT NULL, retainer_usd, 0)) paid_usd

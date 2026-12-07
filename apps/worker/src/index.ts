@@ -7,5 +7,6 @@ export * from "./workflows/logic.ts";
 export * from "./config.ts";
 export * from "./reconcile.ts";
 export * from "./final-quote.ts";
+export * from "./dtools-match.ts";
 export * from "./retainer.ts";
 export * from "./retainer-paid.ts";

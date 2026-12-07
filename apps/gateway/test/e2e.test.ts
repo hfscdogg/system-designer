@@ -362,6 +362,18 @@ describe("Google Chat → scope approval vertical slice", () => {
     expect(await t.store.listRunsForPerson("zack")).toHaveLength(0);
   });
 
+  it("answers \"hi\", \"test\" or a bare mention with an example request, without opening a run (Dec 4 review: 11 of 25 stale runs)", async () => {
+    const t = await setup([completeExtraction()]);
+    for (const text of ["hi", "Hi", "test", "@System Designer", "Hi TEST JOB", "hello there!"]) {
+      expect((await t.send(chatMessage(text))).body, text).toMatchObject({ text: expect.stringContaining("For example:") });
+    }
+    expect(await t.store.listRunsForPerson("zack")).toHaveLength(0);
+    // A real request still starts a run.
+    await t.send(chatMessage("Hi, Smith security upgrade"));
+    expect(await t.store.listRunsForPerson("zack")).toHaveLength(1);
+    expect(t.receipts()).toHaveLength(1);
+  });
+
   it("blocks the build when no D-Tools record can be read, and keeps the run for review", async () => {
     // One missing record lists its device to price (below); with none readable there is no budget to make.
     const t = await setup([completeExtraction()], [], { catalog: {} });
@@ -911,6 +923,14 @@ describe("editing a scope and revising a finished budget", () => {
     expect(await exportRunlog(t.store, { replace: async (rows) => void exported.push(rows) }, new Date())).toBe(1);
     expect(exported[0]![0]).toMatchObject({ run_id: run!.id, request: "Smith security upgrade", stars: 5, later_messages: [], exported_at: expect.any(String) });
     expect(exported[0]![0]).not.toHaveProperty("diff");
+    expect(exported[0]![0]).toMatchObject({ dtools_client: null, dtools_opportunities: [], dtools_price_usd: null, dtools_diff_pct: null });
+    // With D-Tools read, the client's opportunity price sits beside ours (the retainer opportunity itself is skipped).
+    const opportunities = [
+      { id: "o-1", number: "P-9001", name: "Design Retainer · Smith Family · SD-1", clientName: "Smith Family", price: 0, stage: "New", createdDate: new Date().toISOString() },
+      { id: "o-2", number: "P-9002", name: "Security Upgrade", clientName: "Smith Family", price: 2 * row!.subtotal_usd!, stage: "Won", createdDate: new Date().toISOString() },
+    ];
+    expect(await exportRunlog(t.store, { replace: async (rows) => void exported.push(rows) }, new Date(), opportunities)).toBe(1);
+    expect(exported[1]![0]).toMatchObject({ dtools_client: "Smith Family", dtools_opportunities: [expect.stringMatching(/^P-9002 Security Upgrade \(Won, /)], dtools_diff_pct: -50 });
     // The model's raw reply is kept with what it was given.
     const replies = (await t.store.listArtifacts(run!.id)).filter((a) => a.stage === "model");
     expect(replies.map((a) => a.name)).toEqual([expect.stringMatching(/^extraction-[0-9a-f]{16}$/)]);

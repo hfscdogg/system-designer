@@ -428,6 +428,9 @@ async function message(deps: GatewayDeps, person: Person, event: Extract<Inbound
   }
 
   const parentRunId = await revisionTarget(deps, person, event);
+  // "hi", "test" or a bare mention carries no job: answer with an example instead of opening a run that waits two
+  // weeks for one (11 of the 25 runs that went stale by Dec 4, 2026 started this way).
+  if (!parentRunId && !event.attachments.length && isGreeting(text)) return (await claim("greeting")) ? reply(closedBuild ? `${GREETING_REPLY}\n\n(The previous build here stopped with an error, so I've closed it.)` : GREETING_REPLY) : silent;
   const started = await store.startRun(intake, parentRunId ? { parentRunId } : {});
   if (!started.ok) {
     // Duplicate delivery, or another message opened a run first: never start a second run.
@@ -441,6 +444,28 @@ async function message(deps: GatewayDeps, person: Person, event: Extract<Inbound
   }
   if (closedFor !== null) return reply(`Closed the open request${closedFor ? ` for ${closedFor}` : ""}. Working on this new request now.`);
   return closedBuild ? reply("The previous build in this conversation stopped with an error, so I've closed it. Working on this new request now.") : silent;
+}
+
+export const GREETING_REPLY = [
+  "Hi! Send me a job and I'll write up the scope for you to approve, then a conceptual budget. For example:",
+  "\"Client: Jane Smith, 123 Main St, Richmond. Residential. Mount a 65-inch TV over the living room fireplace with a Sonos Arc Ultra, and add 3 eero access points for whole-home Wi-Fi. Budget about $8k, install in January.\"",
+  "Send what you know. \"Unknown\" is a fine answer, and I'll ask for anything I need. Type `help` for more.",
+].join("\n\n");
+
+/** Words that carry no job on their own: a greeting, a test, the app's name. */
+const GREETING_WORDS = new Set([
+  "hi", "hii", "hello", "hey", "heya", "hiya", "howdy", "yo", "sup", "hola", "greetings", "morning", "afternoon", "evening", "good",
+  "test", "testing", "tests", "ping", "job", "there", "system", "designer", "sd", "bot", "you", "are", "working", "anyone", "ok", "okay", "start",
+]);
+
+/** A message that is only a greeting, a test or a mention of the app ("hi", "test", "@System Designer", "Hi TEST JOB"). */
+export function isGreeting(text: string): boolean {
+  const words = text
+    .replace(/@[\w.-]+(?:\s+designer)?/gi, " ")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  return words.length <= 6 && words.every((w) => GREETING_WORDS.has(w));
 }
 
 /** "New request: …" starts a different job even while another waits for answers here. */

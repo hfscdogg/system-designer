@@ -25,6 +25,8 @@ import { learnReport, runsCsv, scoreRuns } from "./report.ts";
 import {
   checkRetainerPayments,
   followUpFinalQuotes,
+  listRecentOpportunities,
+  LOOKBACK_DAYS,
   productionAdapters,
   productionQbo,
   productionStore,
@@ -32,8 +34,9 @@ import {
   temporalClient,
   temporalSettings,
   TemporalWorkflows,
+  type DToolsOpportunity,
 } from "@sd/worker";
-import { bigQueryRunlogSink, exportRunlog } from "./runlog-export.ts";
+import { bigQueryRunlogSink, exportRunlog, runlogSince } from "./runlog-export.ts";
 import { prepareSmoke, runSmoke } from "./smoke.ts";
 
 async function main() {
@@ -102,10 +105,11 @@ async function main() {
         try {
           // Read the real quotes reps built under retainer opportunities (read-only). A D-Tools outage
           // is logged per run and doesn't fail the job; the next pass retries.
-          if (process.env.DTOOLS_API_KEY && process.env.DTOOLS_BASIC_AUTH) {
-            const dtools = httpDToolsReader({ apiKey: process.env.DTOOLS_API_KEY, basicAuth: process.env.DTOOLS_BASIC_AUTH });
-            console.log(JSON.stringify({ final_quotes: await followUpFinalQuotes(blobStore, dtools) }));
-          }
+          const dtools =
+            process.env.DTOOLS_API_KEY && process.env.DTOOLS_BASIC_AUTH
+              ? httpDToolsReader({ apiKey: process.env.DTOOLS_API_KEY, basicAuth: process.env.DTOOLS_BASIC_AUTH })
+              : null;
+          if (dtools) console.log(JSON.stringify({ final_quotes: await followUpFinalQuotes(blobStore, dtools) }));
           // Retainer invoices paid in QuickBooks (read-only there). This job runs as the worker's service
           // account, which is the Chat app, so it posts "retainer paid" to the budget's thread itself.
           const qbo = productionQbo(blobStore);
@@ -124,8 +128,18 @@ async function main() {
           }
           // Copy the scored run log to BigQuery for read-only questions. Best effort: the next pass replaces it.
           if (process.env.RUNLOG_DATASET) {
+            const now = new Date();
+            // D-Tools prices for each run's client (read-only), so every budget can be checked, not just retained ones.
+            let opportunities: DToolsOpportunity[] | null = null;
+            if (dtools) {
+              try {
+                opportunities = await listRecentOpportunities(dtools, new Date(runlogSince(now).getTime() - LOOKBACK_DAYS * 86_400_000));
+              } catch (err) {
+                console.error(`D-Tools opportunity listing failed: ${err instanceof Error ? err.message : err}`);
+              }
+            }
             try {
-              console.log(`runlog: ${await exportRunlog(blobStore, bigQueryRunlogSink(process.env.RUNLOG_DATASET), new Date())} rows`);
+              console.log(`runlog: ${await exportRunlog(blobStore, bigQueryRunlogSink(process.env.RUNLOG_DATASET), now, opportunities)} rows`);
             } catch (err) {
               console.error(`runlog export failed: ${err instanceof Error ? err.message : err}`);
             }

@@ -97,6 +97,9 @@ describe("PDF + preflight", () => {
     const leaky = await htmlToPdf(renderProposalHtml({ ...c, exclusions: ["Internal cost basis available on request"] }, await loadBrand(), {}, meta));
     expect((await preflightPdf(leaky, { customer: c, runId: "run_r1", sha256: sha256Hex(leaky) })).failures.join()).toMatch(/forbidden wording/);
 
+    // "Accept" as ordinary English is not an acceptance block (Alexis Courtney, run_7fbb8005, 2026-10-12: "Doors and frames accept a standard electric strike").
+    expect(FORBIDDEN.some((re) => re.test("Doors and frames accept a standard electric strike."))).toBe(false);
+    expect(FORBIDDEN.some((re) => re.test("Accepted by: ______"))).toBe(true);
     // The same words inside the requester's own scope text are data, not an acceptance block (pilot: Alexis Courtney).
     const own = { ...c, exclusions: [...c.exclusions, "Client to accept delivery of the Bretford cart"], remaining_verification: [...c.remaining_verification, "Requested product: low-cost conduit"] };
     const ownPdf = await htmlToPdf(renderProposalHtml(own, await loadBrand(), {}, meta));

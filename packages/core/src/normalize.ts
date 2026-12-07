@@ -7,6 +7,9 @@ import type { ScopeExtraction } from "./scope.ts";
  * folded), never coerced into a known pattern.
  */
 
+/** Power gear the power pattern prices: Wiremold cord channel and a recessed in-wall box (VersaBox). */
+const POWER_GEAR = /\b(wire ?mold(ing)?|wire ?mould|cord ?mate|cord (covers?|channels?|raceways?)|versa ?box(es)?|recessed (in-wall )?(box|enclosure|outlet|receptacle|power)(es|s)?|in-wall (box|enclosure)(es|s)?)\b/;
+
 const FUNCTIONAL_SYSTEMS: Array<[canonical: string, patterns: RegExp[]]> = [
   ["intrusion_security", [/\b((?<!(smoke|fire|co|monoxide) )alarm|alarm panel|security|security panel|intrusion|burglar|door contacts?|window contacts?|(?:door\/window|wireless) contacts?|glass[- ]?break( sensors?)?|motion (detector|sensor)s?|(?<!(lutron|scene|lighting|control4|c4) )(alarm |security )?keypads?(?! for lighting| locks?))\b/]],
   ["alarm_monitoring", [/\b(alarm\.com|monitoring|central station|monitored)\b/]],
@@ -37,6 +40,9 @@ const FUNCTIONAL_SYSTEMS: Array<[canonical: string, patterns: RegExp[]]> = [
   // Residential smart locks (a Yale or Schlage deadbolt) are their own system; card-access doors are access control.
   ["smart_locks", [/\b(smart (door )?locks?|door locks?|deadbolts?|keypad locks?|keyless (entry|locks?)|yale( assure)?|schlage|kwikset)\b/]],
   ["access_control", [/\b(access control|card (readers?|access)|key ?fobs?|door strikes?|electric strikes?|mag(netic)? locks?|gate)\b/]],
+  // Small power work beside the low-voltage job: a TV's cord channel, a recessed box, a new outlet (Dillon's Hathaway job,
+  // 2026-12-01: "power management" for Wiremold and outlet packages matched no pattern and blocked).
+  ["electrical_power", [/^(electrical( work| outlets?| power)?|(power|electrical) (outlets?|work)|outlets?|receptacles?|power( management)?|(wire|cord|cable) management)$/, POWER_GEAR]],
 ];
 
 /** Service categories are labor/service delivery only (PRD §8.1). */
@@ -193,10 +199,11 @@ const REQUESTED_SYSTEMS: Array<[systems: string[], pattern: RegExp]> = [
   // A theater's own gear asks for Livewire's theater package (Henry, 2026-11-13): a new AV receiver, a projector and its
   // screen, a 5.1 or 7.1 system, front LCR speakers.
   [["home_theater"], THEATER_GEAR],
+  [["electrical_power"], POWER_GEAR],
 ];
 
 const PREWIRE_DONE =
-  /\b(pre-?wir(e|ing)( work)? (is |was |are |has been )?(already )?(complete|completed|done|finished|in place)|(already|fully|been) pre-?wired|(home|house) is pre-?wired|existing pre-?wir(e|ing)|pre-?wir(e|ing) (already )?exists)\b/;
+  /\b(pre-?wir(e|ing)( work)? (is |was |are |has been )?(already )?(complete|completed|done|finished|in place)|(already|fully|been) pre-?wired|(home|house) is pre-?wired|existing pre-?wir(e|ing)|pre-?wir(e|ing) (already )?exists|(locations?|drops?|rooms?|cameras?|tvs?|speakers?|outlets?|everything|all) (are|is|were|was|have been|has been) (all )?(already )?pre-?wired)\b/;
 /** Pre-wire said done in other words ("pre-wire work (assumed complete)", "all pre-wire assumed done"), not still to do. */
 const PREWIRE_DONE_LOOSE = /\bpre-?wir(e|ing)\b(?![^.;]*\b(to be|needs?|will|should|must|remaining|left)\b)[^.;]{0,30}?\b(complete|completed|done|finished|in place)\b/;
 
@@ -219,6 +226,21 @@ function withoutComponentSystems(systems: string[]): string[] {
   const kept = videoOnly ? systems.filter((s) => s !== "alarm_monitoring") : systems;
   if (!kept.some((s) => COMPONENT_HOSTS.includes(s))) return kept;
   return kept.filter((s) => !COMPONENT_SYSTEMS.test(s));
+}
+
+const KNOWN_SYSTEMS = new Set(FUNCTIONAL_SYSTEMS.map(([c]) => c));
+const OUTLET_WORK = /\b(outlets?|receptacles?|gfci|electrical)\b/;
+const NOT_POWER = /\b(data|ethernet|cat ?6|network|coax|speaker|usb|hdmi)\b/;
+
+/**
+ * A job that is only power work ("add an outlet behind the TV and run Wiremold") is the power pattern's, whatever the
+ * model called the system ("Electrical outlet installation"), instead of a system no pattern covers.
+ */
+function powerOnly(systems: string[], requests: string[]): string[] {
+  if (systems.some((s) => KNOWN_SYSTEMS.has(s))) return systems;
+  const texts = requests.map(fold);
+  if (!texts.some((t) => OUTLET_WORK.test(t) && !NOT_POWER.test(t))) return systems;
+  return uniqSorted([...systems.filter((s) => !/\b(outlets?|receptacles?|electrical|electric|power|wiremold)\b/.test(s)), "electrical_power"]);
 }
 
 function requestedSystems(requests: string[]): string[] {
@@ -295,9 +317,9 @@ export function normalizeExtraction(input: ScopeExtraction): NormalizedExtractio
     .map(fold)
     .some((t) => PREWIRE_DONE.test(t) || PREWIRE_DONE_LOOSE.test(t));
   if (prewired) notes.push("Pre-wire is already complete: structured wiring is not priced");
-  const systems = withoutComponentSystems(theaterOnly(uniqSorted([...musicNotTv(tvSoundOnly(normalizeFunctionalSystems(input.functional_systems), requests), requests), ...requestedSystems(requests)]), requests)).filter(
+  const systems = powerOnly(withoutComponentSystems(theaterOnly(uniqSorted([...musicNotTv(tvSoundOnly(normalizeFunctionalSystems(input.functional_systems), requests), requests), ...requestedSystems(requests)]), requests)).filter(
     (s) => !(prewired && s === "structured_wiring"),
-  );
+  ), requests);
   const scope: ScopeExtraction = {
     client: nullableClean(input.client),
     property: {

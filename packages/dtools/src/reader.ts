@@ -23,6 +23,8 @@ export interface DToolsReader {
   findOpportunities?(search: string): Promise<DToolsRead>;
   getOpportunity?(id: string): Promise<DToolsRead>;
   getQuote?(id: string): Promise<DToolsRead>;
+  /** One page (1-based) of opportunities created on or after `fromCreatedDate` (YYYY-MM-DD), archived included. */
+  listOpportunities?(q: { fromCreatedDate: string; page: number; pageSize: number }): Promise<DToolsRead>;
 }
 
 export class DToolsReadError extends Error {
@@ -97,6 +99,8 @@ export function httpDToolsReader(cfg: DToolsHttpConfig): DToolsReader {
     findOpportunities: (search) => get("Opportunities/GetOpportunities", { search, includeArchived: "true", pageSize: "50" }),
     getOpportunity: (id) => get("Opportunities/GetOpportunity", { id }),
     getQuote: (id) => get("Quotes/GetQuote", { id }),
+    listOpportunities: ({ fromCreatedDate, page, pageSize }) =>
+      get("Opportunities/GetOpportunities", { fromCreatedDate, includeArchived: "true", page: String(page), pageSize: String(pageSize) }),
   };
 }
 
