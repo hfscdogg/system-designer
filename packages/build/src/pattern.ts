@@ -45,6 +45,11 @@ export const RoleSpecSchema = z
      * own: a theater's Klipsch sub replaces the TV's Sonos Sub, its LCR speakers the soundbar (Henry, 2026-11-13).
      */
     yields_to: z.object({ roles: z.array(z.string()).min(1), unless: z.array(z.string().min(1)).min(1) }).strict().optional(),
+    /**
+     * Priced only when a brand tier applies to the request (see brand_tiers): the router Araknis and Access Networks
+     * access points need, which an eero network doesn't (its first node is the router) (Dillon, 2026-12-11).
+     */
+    tier_only: z.boolean().optional(),
     /** Include the role only when one of these roles is included (a switch and power protection for the eero network). */
     with_roles: z.array(z.string()).min(1).optional(),
     /**
@@ -210,6 +215,38 @@ export const RoleSpecSchema = z
      * keypads and sensors, so the IQ Panel is priced (Zack's Lewis job, 2026-11-09).
      */
     replace_kept: z.object({ compatible: z.array(z.string().min(1)).min(1), with_new: z.array(z.string().min(1)).min(1) }).strict().optional(),
+    /**
+     * Brand tiers (good/better/best): when the request names one of a tier's `brands` and none of `unless_also`, the role
+     * is priced as that tier's record, with its own words, hours and notes, in place of the standard. A text that names
+     * the brand only beside `ignore_with` ("an Araknis switch") picks no tier unless it also says one of `unless_with`.
+     * Applied once to the run's pattern (see withBrandTier) so every later stage prices the same tier (Dillon, 2026-12-11).
+     */
+    brand_tiers: z
+      .array(
+        z
+          .object({
+            brands: z.array(z.string().min(1)).min(1),
+            unless_also: z.array(z.string().min(1)).optional(),
+            ignore_with: z.array(z.string().min(1)).optional(),
+            unless_with: z.array(z.string().min(1)).optional(),
+            product_id: z.string().uuid(),
+            model: z.string().min(1),
+            label: z.string().min(1),
+            capability: z.string().min(1),
+            hours_each: z.number().min(0).optional(),
+            customer_note: z.string().min(1).optional(),
+            /** Count terms added in this tier ("access point": every access point is this one). */
+            count_terms: z.array(z.string().min(1)).optional(),
+            /** The minimum's verify line in this tier. */
+            verify: z.string().min(1).optional(),
+            /** Terms that identify this tier's device in the retained-equipment list, in place of the standard's. */
+            retained_match: z.array(z.string().min(1)).optional(),
+            /** In place of the standard's verify_without: what to check when this tier's device is priced without them. */
+            verify_without: z.object({ roles: z.array(z.string()).min(1), verify: z.string().min(1) }).strict().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     /** D-Tools product record. Null until Livewire chooses a standard product. */
     product_id: z.string().uuid().nullable(),
     precedent: z.enum(["livewire_standard", "accepted_comparable", "new_to_livewire"]),
@@ -521,7 +558,7 @@ export function patternRecordIds(p: PatternSpec): string[] {
   const ids = [
     ...p.roles,
     ...p.services,
-    ...p.roles.flatMap((r) => [...(r.variants ?? []), ...(r.market_variants ?? []), ...(r.brand_variants ?? []), ...(r.larger_tv_variants ?? []), ...(r.port_variants ?? []), ...(r.word_variants ?? [])]),
+    ...p.roles.flatMap((r) => [...(r.variants ?? []), ...(r.market_variants ?? []), ...(r.brand_variants ?? []), ...(r.larger_tv_variants ?? []), ...(r.port_variants ?? []), ...(r.word_variants ?? []), ...(r.brand_tiers ?? [])]),
   ]
     .map((x) => x.product_id)
     .filter((x): x is string => x !== null);

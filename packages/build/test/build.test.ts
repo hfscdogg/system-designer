@@ -17,6 +17,7 @@ import {
   patternRecordIds,
   selectPattern,
   validateProposal,
+  withBrandTier,
   type AdmittedProduct,
   type PatternSpec,
   type PolicyRecord,
@@ -98,6 +99,8 @@ describe("patterns", () => {
       const records =
         p.roles.filter((r) => r.product_id).length +
         p.roles.reduce((n, r) => n + (r.variants?.length ?? 0) + (r.market_variants?.length ?? 0) + (r.brand_variants?.length ?? 0) + (r.larger_tv_variants?.length ?? 0) + (r.port_variants?.length ?? 0) + words(r), 0) +
+        // Brand tiers' records, each once (Araknis and Access Networks access points serve two roles).
+        new Set(p.roles.flatMap((r) => (r.brand_tiers ?? []).map((t) => t.product_id)).filter((id) => !p.roles.some((r) => r.product_id === id))).size +
         1;
       expect(patternRecordIds(p), p.pattern).toHaveLength(records);
       // The allowance templates ride along with every pattern.
@@ -4292,5 +4295,81 @@ describe("weekly learn (2026-12-07)", () => {
       const { selection } = await built({ functional_systems: ["TV"], requested_changes: [asked] });
       expect(line(selection, "television")?.placeholder_for).toBeUndefined();
     }
+  });
+});
+
+describe("network good/better/best: eero, Araknis, Access Networks (Dillon, 2026-12-11)", () => {
+  const none = { existing_detectors: "not_provided" as const, existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] } };
+  const ARAKNIS_AP = "627b4722-4ac8-429d-846e-274c287f4bfa";
+  const ARAKNIS_OUTDOOR = "a75d5cf6-8d52-462a-9a4c-676460e9cab5";
+  const ACCESS_AP = "65481ab3-d4a4-4432-8238-1d8db2fbe6d6";
+  const EERO = "f9267d39-99d7-4906-8b19-081be5132697";
+  const ROUTER = "bd9f1cde-c25a-4ae6-b7db-9402e87a2c82";
+  async function job(o: object) {
+    const patterns = await loadPatterns();
+    const { scope } = approvedScope({ ...none, ...o });
+    return materialize(scope, selectPattern(scope.functional_systems, patterns)!);
+  }
+  const lines = (s: Awaited<ReturnType<typeof job>>) => Object.fromEntries(s.lines.map((l) => [l.role, [l.record_id, l.quantity]]));
+
+  it("prices eero with no router when the rep names no brand (Good)", async () => {
+    const good = await job({ functional_systems: ["networking"], requested_changes: ["Whole-home Wi-Fi upgrade"] });
+    expect(lines(good)).toMatchObject({ mesh_wifi: [EERO, 3] });
+    expect(good.lines.map((l) => l.role)).not.toContain("network_router");
+  });
+
+  it("prices Araknis access points, the outdoor one and the Araknis router when the rep names Araknis (Better)", async () => {
+    // Dillon's Johnny Newmen job (2026-12-10): "Better Range — Araknis Network Equipment" came back as eeros.
+    const better = await job({
+      functional_systems: ["networking"],
+      requested_changes: ["Better range: Araknis network equipment", "Install 11 indoor Wi-Fi 7 access points and 1 outdoor access point at the screened porch"],
+      requested_quantities: [{ item: "indoor access points", quantity: 11 }, { item: "outdoor access point", quantity: 1 }],
+    });
+    expect(lines(better)).toMatchObject({ mesh_wifi: [ARAKNIS_AP, 11], outdoor_access_point: [ARAKNIS_OUTDOOR, 1], network_router: [ROUTER, 1] });
+    expect(better.lines.map((l) => l.role)).toEqual(expect.arrayContaining(["network_switch", "remote_management", "power_protection"]));
+  });
+
+  it("prices Access Networks access points at the rep's count when the rep names Access Networks (Best)", async () => {
+    // Zack's Dr. McGillicuddy job (2026-12-10): "an access networks budget, 4 AP's" came back as 3 eeros.
+    const best = await job({
+      functional_systems: ["networking"],
+      requested_changes: ["Access Networks Wi-Fi budget: 4 access points, 1 switch, 1 WattBox, and a data drop to each access point"],
+      requested_quantities: [{ item: "Access Networks access points", quantity: 4 }, { item: "switch", quantity: 1 }, { item: "WattBox", quantity: 1 }],
+    });
+    expect(lines(best)).toMatchObject({ mesh_wifi: [ACCESS_AP, 4], network_router: [ROUTER, 1] });
+    // With no count, the minimum is verified as access points, not as eero nodes.
+    const minimum = await job({ functional_systems: ["networking"], requested_changes: ["Whole-home Wi-Fi upgrade with Access Networks"] });
+    expect(minimum.lines.find((l) => l.role === "mesh_wifi")).toMatchObject({ record_id: ACCESS_AP, quantity: 3, verify: expect.stringMatching(/^one access point per floor/) });
+    // Ruckus is Access Networks' maker: same tier.
+    const ruckus = await job({ functional_systems: ["networking"], requested_changes: ["Whole-home Ruckus Wi-Fi"] });
+    expect(lines(ruckus)).toMatchObject({ mesh_wifi: [ACCESS_AP, 3] });
+  });
+
+  it("keeps eero when the rep names eero, or names Araknis only for the switch", async () => {
+    const both = await job({ functional_systems: ["networking"], requested_changes: ["Add eero Wi-Fi to the house and an Araknis 16-port switch"], requested_quantities: [{ item: "eero access points", quantity: 3 }] });
+    expect(lines(both)).toMatchObject({ mesh_wifi: [EERO, 3] });
+    expect(both.lines.map((l) => l.role)).not.toContain("network_router");
+    const switchOnly = await job({ functional_systems: ["networking"], requested_changes: ["Whole-home Wi-Fi upgrade", "Add an Araknis switch in the office"] });
+    expect(lines(switchOnly)).toMatchObject({ mesh_wifi: [EERO, 3] });
+  });
+
+  it("an add-on of Araknis access points prices only them, and lists the router and switch to confirm", async () => {
+    const addOn = await job({ functional_systems: ["networking"], requested_changes: ["Add 2 Araknis access points"], requested_quantities: [{ item: "Araknis access points", quantity: 2 }] });
+    expect(addOn.lines.map((l) => [l.role, l.record_id, l.quantity])).toEqual([["mesh_wifi", ARAKNIS_AP, 2]]);
+    expect(addOn.to_verify).toContain("Araknis access points need a router and a PoE switch: confirm the customer's, or add the Araknis router and PoE switch");
+  });
+
+  it("freezes the tier into the run's pattern, with its records read like any standard", async () => {
+    const net = (await loadPatterns()).find((p) => p.pattern === "home_network")!;
+    expect(patternRecordIds(net)).toEqual(expect.arrayContaining([ARAKNIS_AP, ARAKNIS_OUTDOOR, ACCESS_AP, ROUTER]));
+    const { scope } = approvedScope({ ...none, functional_systems: ["networking"], requested_changes: ["Araknis Wi-Fi for the house"] });
+    const tiered = withBrandTier(scope, net);
+    expect(tiered.roles.find((r) => r.role === "mesh_wifi")).toMatchObject({ product_id: ARAKNIS_AP, hours_each: 1 });
+    expect(tiered.roles.some((r) => r.brand_tiers)).toBe(false);
+    expect(withBrandTier(scope, tiered)).toEqual(tiered);
+    // No brand named: eero, and no router role at all.
+    const plain = withBrandTier(approvedScope({ ...none, functional_systems: ["networking"], requested_changes: ["Wi-Fi for the house"] }).scope, net);
+    expect(plain.roles.find((r) => r.role === "mesh_wifi")?.product_id).toBe(EERO);
+    expect(plain.roles.map((r) => r.role)).not.toContain("network_router");
   });
 });
