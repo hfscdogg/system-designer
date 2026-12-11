@@ -2074,7 +2074,7 @@ describe("Henry's decisions (2026-10-27): D-Tools quote history for cabling, cam
 
   it("patterns carry the new version", async () => {
     const versions = Object.fromEntries((await loadPatterns()).map((p) => [p.pattern, p.version]));
-    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-11-23.2", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-11-16.1" });
+    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-12-07.1", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-12-07.1" });
   });
 
   it("Q1: a retrofit drop is two keystone jacks and 2 hours; a new-construction drop one jack and 1 hour", async () => {
@@ -4226,6 +4226,71 @@ describe("stalled and failing runs (2026-12-05)", () => {
       expect(pattern.pattern, functional_systems[0]).toBe("power");
       expect(selection.labor_allowances.map((a) => a.key)).toEqual(["electrical_outlet"]);
       expect(selection.unresolved).toEqual([]);
+    }
+  });
+});
+
+// Weekly learn, 2026-12-07.
+// - A rep's lighting job (2026-12-01): "installation of 21 smart switches throughout the house"
+//   priced 6 Sunnata dimmers, the role's minimum, and listed the 21 as a product with no Livewire standard.
+// - A rep's TV job (2026-11-28): "Prepare a proposal for a 75\" Sony Bravia Series 9" priced the
+//   75-inch BRAVIA 7 under its own name. A TV model Livewire has no standard for is priced as the standard, a placeholder
+//   named for the TV the rep asked for (Henry, 2026-11-03), as the Control4 CoreLite is.
+describe("weekly learn (2026-12-07)", () => {
+  const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
+  const lw = (item: string, quantity = 1) => ({ item, room: null, quantity, supplied_by: "livewire" as const, existing: false });
+  async function built(o: object) {
+    const patterns = await loadPatterns();
+    const { scope, scopeHash, receiptId } = approvedScope({ ...none, ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    const selection = materialize(scope, pattern);
+    const catalog = Object.fromEntries(
+      patternRecordIds(pattern).map((id, i) => [
+        id,
+        id === pattern.parts!.product_id ? product(id, "Livewire", "PARTS", 1, 0.01, { laborItems: [] }) : product(id, "TestCo", `DEV-${i}`, 300, 150, { laborItems: [] }),
+      ]),
+    );
+    const { admitted } = await admitAll(pattern, catalog);
+    const result = compile(selection, admitted, pattern);
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    const proposal = bind(result.draft, { runId: "run_test", receiptId, approvalId: "ap_1", scopeHash, scope, policy: POLICY, releaseId: "rel" });
+    return { pattern, selection, proposal };
+  }
+  const line = (s: ReturnType<typeof materialize>, role: string) => s.lines.find((l) => l.role === role);
+
+  it("21 smart switches are 21 Sunnata dimmers, not the minimum 6, and not listed as unpriced", async () => {
+    const lightingJob = {
+      client: "Test Client",
+      functional_systems: ["lighting control", "structured wiring"],
+      requested_changes: ["Installation of 21 smart switches throughout the house", "3 data drops"],
+      requested_quantities: [{ item: "smart switches", quantity: 21 }, { item: "data drops", quantity: 3 }],
+    };
+    const { pattern, selection, proposal } = await built({ ...lightingJob, devices: [lw("Smart switches", 21), lw("Data drops", 3)] });
+    const sunnata = pattern.roles.find((r) => r.role === "smart_dimmer")!.word_variants!.find((v) => v.model === "RRST-PRO-N-WH")!;
+    expect(line(selection, "smart_dimmer")).toMatchObject({ quantity: 21, record_id: sunnata.product_id });
+    expect(proposal.remaining_verification.some((v) => /smart switches.*no Livewire standard/i.test(v))).toBe(false);
+    // Without a device list too.
+    expect(line((await built(lightingJob)).selection, "smart_dimmer")?.quantity).toBe(21);
+  });
+
+  it("Test Client: a 75-inch BRAVIA 9 is a placeholder at the 75-inch BRAVIA 7's price, named for the BRAVIA 9", async () => {
+    const { pattern, selection, proposal } = await built({
+      client: "Test Client",
+      functional_systems: ["TV"],
+      requested_changes: ["Prepare a proposal for a 75\" Sony Bravia Series 9"],
+      requested_quantities: [{ item: "75\" Sony Bravia Series 9 TV", quantity: 1 }],
+      unresolved_questions: ["Requested product: Sony Bravia Series 9 75-inch TV"],
+    });
+    const tv = pattern.roles.find((r) => r.role === "television")!;
+    expect(line(selection, "television")?.placeholder_for).toBe("Sony Bravia Series 9 75-inch TV");
+    expect(line(selection, "television")?.record_id).toBe(tv.variants!.find((v) => v.sizes.includes(75) && !v.outdoor)!.product_id);
+    expect(proposal.remaining_verification.filter((v) => /^Requested product/.test(v))).toEqual([]);
+  });
+
+  it("a BRAVIA 7, or a choice of \"7 or 9\", is still priced as the BRAVIA 7 itself", async () => {
+    for (const asked of ["1 x 75-inch Sony Bravia 7 TV", "Sony Bravia 7 or 9 65-inch TV"]) {
+      const { selection } = await built({ functional_systems: ["TV"], requested_changes: [asked] });
+      expect(line(selection, "television")?.placeholder_for).toBeUndefined();
     }
   });
 });
