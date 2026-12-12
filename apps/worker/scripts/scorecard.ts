@@ -36,6 +36,7 @@ import {
   materialize,
   patternRecordIds,
   selectPattern,
+  withBrandTier,
   type AdmittedProduct,
   type CatalogEntry,
 } from "@sd/build";
@@ -222,7 +223,8 @@ async function price(systems: string[], items: Item[]) {
     budget: { status: "unknown" },
     target_installation_date: "unknown",
   } as unknown as ScopeDraftV1;
-  const pattern = selectPattern(systems, patterns);
+  const selected = selectPattern(systems, patterns);
+  const pattern = selected && withBrandTier(scope, selected);
   if (!pattern) return { error: `no pattern for ${systems.join(", ")}` };
   // As in production: named products are admitted on demand; one that can't be admitted falls back to the standard.
   const named = NAMED ? findNamedProducts(scope, index) : [];
