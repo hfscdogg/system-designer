@@ -858,7 +858,9 @@ function sizedTvs(scope: ScopeDraftV1, role: RoleSpec): Array<{ record_id: strin
     const n = /(?:^|[:;,(]\s*|\b(?:add|install|provide|supply|mount|new|and)\s+)(\d+|one|two|three|four|five|six)\s*(?:x\s*)?(?:new\s+)?$/.exec(c.slice(0, m.index));
     const quantity = given ?? (n ? (COUNT_WORDS[n[1]!] ?? Number(n[1])) : 1);
     const outdoor = OUTDOOR.test(c);
-    const worded = (role.word_variants ?? []).filter((v) => v.words.some((w) => hasWord(c, fold(w))));
+    // A word variant the TV's own words rule out stays off it ("65\" Bravia 9 RGB TV" is the BRAVIA 9 II PRO, not the
+    // BRAVIA 7 II True RGB; Henry, 2026-12-14).
+    const worded = (role.word_variants ?? []).filter((v) => v.words.some((w) => hasWord(c, fold(w))) && !(v.unless_also ?? []).some((u) => hasWord(c, fold(u))));
     const candidates = worded.length
       ? worded.map((v) => ({ sizes: v.sizes ?? (v.default_size ? [baseSize] : []), product_id: v.product_id, outdoor: false }))
       : [{ sizes: [baseSize], product_id: role.product_id, outdoor: false }, ...(role.variants ?? [])].filter((v) => !!v.outdoor === outdoor);

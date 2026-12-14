@@ -2077,7 +2077,7 @@ describe("Henry's decisions (2026-10-27): D-Tools quote history for cabling, cam
 
   it("patterns carry the new version", async () => {
     const versions = Object.fromEntries((await loadPatterns()).map((p) => [p.pattern, p.version]));
-    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-12-14.2", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-12-07.1" });
+    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-12-14.3", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-12-07.1" });
   });
 
   it("Q1: a retrofit drop is two keystone jacks and 2 hours; a new-construction drop one jack and 1 hour", async () => {
@@ -2708,9 +2708,10 @@ describe("Zack's live session (2026-11-05)", () => {
     expect(priced(selection)).toEqual(
       expect.arrayContaining(["television [85” Sony Bravia RGB TV] × 1", "automation_controller [Control4 CoreLite] × 1", "cat6_cable × 150", "data_drop × 2"]),
     );
-    // A placeholder at the closest size: the 75-inch BRAVIA 7, not the 65.
+    // A placeholder at the closest size: the 75-inch BRAVIA 7 II True RGB, not the 65 (Livewire has no 85-inch one on
+    // order; Henry, 2026-12-14).
     const tv = (await loadPatterns()).find((p) => p.pattern === "tv_media")!.roles.find((r) => r.role === "television")!;
-    expect(selection.lines.find((l) => l.role === "television")!.record_id).toBe(tv.variants!.find((v) => v.sizes.includes(75) && !v.outdoor)!.product_id);
+    expect(selection.lines.find((l) => l.role === "television")!.record_id).toBe(tv.word_variants!.find((v) => v.model === "K75XR70M2")!.product_id);
     // No wall mount for a TV on a cabinet, no enclosure for one drop, and nothing outdoor about a run past the porch.
     expect(selection.lines.some((l) => /mount|enclosure/.test(l.role))).toBe(false);
     // The WattBox goes with a wall-mounted TV; a TV on a cabinet plugs in where it stands (Henry, 2026-11-10).
@@ -4375,8 +4376,8 @@ describe("network good/better/best: eero, Araknis, Access Networks (Dillon, 2026
 });
 
 // Weekly learn, 2026-12-14. Altus's Jesse Hawthorne job (run_2317d1da…, 2026-12-09): "one 65” Sony Bravia RGB TV" priced the
-// 65-inch BRAVIA 7 under the BRAVIA 7's own name (D-Tools quote 46% higher). Like the BRAVIA 9, a Bravia RGB is priced as the
-// standard at the asked size, a placeholder named for the TV the rep asked for (Henry, 2026-11-03).
+// 65-inch BRAVIA 7 under the BRAVIA 7's own name (D-Tools quote 46% higher). Henry, 2026-12-14: a Bravia RGB that names no
+// series prices the BRAVIA 7 II True RGB at the asked size.
 describe("weekly learn (2026-12-14)", () => {
   const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
   async function built(o: object) {
@@ -4397,7 +4398,7 @@ describe("weekly learn (2026-12-14)", () => {
     return { pattern, selection, proposal };
   }
 
-  it("Jesse Hawthorne: a 65-inch Sony Bravia RGB is a placeholder at the 65-inch BRAVIA 7's price, named for the RGB", async () => {
+  it("Jesse Hawthorne: a 65-inch Sony Bravia RGB is the 65-inch BRAVIA 7 II True RGB", async () => {
     const { pattern, selection, proposal } = await built({
       client: "Jesse Hawthorne",
       functional_systems: ["networking", "structured wiring", "TV"],
@@ -4406,15 +4407,15 @@ describe("weekly learn (2026-12-14)", () => {
       unresolved_questions: ["Requested product: Sony Bravia RGB 65-inch TV"],
     });
     const tv = selection.lines.find((l) => l.role === "television")!;
-    expect(tv.placeholder_for).toBe("Sony Bravia RGB 65-inch TV");
-    expect(tv.record_id).toBe(pattern.roles.find((r) => r.role === "television")!.product_id);
+    expect(tv.placeholder_for).toBeUndefined();
+    expect(tv.record_id).toBe(pattern.roles.find((r) => r.role === "television")!.word_variants!.find((v) => v.model === "K65XR70M2")!.product_id);
     expect(proposal.remaining_verification.filter((v) => /^Requested product/.test(v))).toEqual([]);
   });
 });
 
 // Henry, 2026-12-14 (reply 1 to decision A of the 12/14 summary): a BRAVIA 9 request prices the BRAVIA 9 PRO (XR90PRO) at the
 // asked size, from its D-Tools record, instead of the BRAVIA 7. Livewire has the BRAVIA 9 on 12 D-Tools quotes, mostly the PRO
-// this fall. A Bravia RGB that names no series stays a placeholder at the standard until Henry decides how it prices.
+// this fall. A Bravia RGB that names no series prices the BRAVIA 7 II True RGB (Henry's pick, same day).
 describe("BRAVIA 9 prices the XR90PRO (Henry, 2026-12-14)", () => {
   const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
   async function tv(o: object) {
@@ -4457,12 +4458,61 @@ describe("BRAVIA 9 prices the XR90PRO (Henry, 2026-12-14)", () => {
     expect(lines.map((l) => l.record_id).sort()).toEqual([pro("K85XR90PRO"), role.product_id].sort());
   });
 
-  it("a Bravia 9 RGB is the XR90PRO (its D-Tools record is the BRAVIA 9 II PRO True RGB); a Bravia RGB with no series stays a placeholder", async () => {
-    const nine = await tv({ requested_changes: ["1 x 65\" Sony Bravia 9 RGB TV"] });
-    expect(nine.lines[0]).toMatchObject({ record_id: nine.pro("K65XR90PRO") });
-    expect(nine.lines[0]!.placeholder_for).toBeUndefined();
-    const rgb = await tv({ requested_changes: ["One 65\" Sony Bravia RGB TV"] });
-    expect(rgb.lines[0]!.record_id).toBe(rgb.role.product_id);
-    expect(rgb.lines[0]!.placeholder_for).toMatch(/Bravia RGB/i);
+  it("a Bravia 9 RGB is the XR90PRO (its D-Tools record is the BRAVIA 9 II PRO True RGB), not the BRAVIA 7 II True RGB", async () => {
+    for (const asked of ["1 x 65\" Sony Bravia 9 RGB TV", "One 75\" Sony Bravia 9 True RGB TV"]) {
+      const { lines, pro } = await tv({ requested_changes: [asked] });
+      expect(lines[0]!.record_id, asked).toBe(pro(asked.includes("75") ? "K75XR90PRO" : "K65XR90PRO"));
+      expect(lines[0]!.placeholder_for, asked).toBeUndefined();
+    }
+  });
+});
+
+// Henry, 2026-12-14 (his pick after the XR90PRO change): a Bravia RGB that names no series prices the BRAVIA 7 II True RGB
+// (XR70M2) at the asked size, from its D-Tools record. Livewire's purchase orders carry it 38 times to 11 for the BRAVIA 9 II.
+describe("Bravia RGB prices the BRAVIA 7 II True RGB (Henry, 2026-12-14)", () => {
+  const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
+  async function tv(o: object) {
+    const patterns = await loadPatterns();
+    const { scope } = approvedScope({ ...none, functional_systems: ["TV"], ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    const role = pattern.roles.find((r) => r.role === "television")!;
+    const rgb = (model: string) => role.word_variants!.find((v) => v.model === model)!.product_id;
+    return { lines: materialize(scope, pattern).lines.filter((l) => l.role === "television"), rgb, role };
+  }
+
+  it("each size it comes in prices that size, under its own name", async () => {
+    for (const [asked, model] of [
+      ["1 x 50\" Sony Bravia RGB TV", "K50XR70M2"],
+      ["One 55-inch Sony RGB TV", "K55XR70M2"],
+      ["1 x 65\" Sony Bravia 7 RGB TV", "K65XR70M2"],
+      ["Mount a new 75-inch Sony Bravia RGB TV", "K75XR70M2"],
+      ["1 x 77\" Sony True RGB TV", "K75XR70M2"],
+      ["1 x 98\" Sony Bravia RGB TV", "K98XR70M2"],
+    ] as const) {
+      const { lines, rgb } = await tv({ requested_changes: [asked] });
+      expect(lines, asked).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ record_id: rgb(model), quantity: 1 });
+      expect(lines[0]!.placeholder_for, asked).toBeUndefined();
+    }
+  });
+
+  it("a Bravia RGB with no size is the 65-inch", async () => {
+    const { lines, rgb } = await tv({ requested_changes: ["Provide and mount a new Sony Bravia RGB TV"] });
+    expect(lines[0]).toMatchObject({ record_id: rgb("K65XR70M2") });
+    expect(lines[0]!.placeholder_for).toBeUndefined();
+  });
+
+  it("an 85-inch one, which Livewire hasn't ordered, is a placeholder at the 75-inch, named for the TV asked for", async () => {
+    const { lines, rgb } = await tv({ requested_changes: ["1 x 85\" Sony Bravia RGB TV"] });
+    expect(lines[0]).toMatchObject({ record_id: rgb("K75XR70M2") });
+    expect(lines[0]!.placeholder_for).toMatch(/85.*Bravia RGB TV/i);
+  });
+
+  it("a plain TV, a BRAVIA 7 and a BRAVIA 9 are unchanged beside it", async () => {
+    const { lines, rgb, role } = await tv({
+      requested_changes: ["Living room: 1 x 65\" Sony Bravia RGB TV", "Bedroom: 1 x 65\" Sony BRAVIA 7 TV", "Den: 1 x 85\" Sony BRAVIA 9 TV"],
+    });
+    const pro = role.word_variants!.find((v) => v.model === "K85XR90PRO")!.product_id;
+    expect(lines.map((l) => l.record_id).sort()).toEqual([rgb("K65XR70M2"), role.product_id, pro].sort());
   });
 });
