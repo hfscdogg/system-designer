@@ -2077,7 +2077,7 @@ describe("Henry's decisions (2026-10-27): D-Tools quote history for cabling, cam
 
   it("patterns carry the new version", async () => {
     const versions = Object.fromEntries((await loadPatterns()).map((p) => [p.pattern, p.version]));
-    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-12-07.1", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-12-07.1" });
+    expect(versions).toMatchObject({ prewire: "2026-10-30.1", tv_media: "2026-12-14.1", whole_home_audio: "2026-11-13.1", home_theater: "2026-11-19.1", lighting_control: "2026-12-07.1" });
   });
 
   it("Q1: a retrofit drop is two keystone jacks and 2 hours; a new-construction drop one jack and 1 hour", async () => {
@@ -4371,5 +4371,43 @@ describe("network good/better/best: eero, Araknis, Access Networks (Dillon, 2026
     const plain = withBrandTier(approvedScope({ ...none, functional_systems: ["networking"], requested_changes: ["Wi-Fi for the house"] }).scope, net);
     expect(plain.roles.find((r) => r.role === "mesh_wifi")?.product_id).toBe(EERO);
     expect(plain.roles.map((r) => r.role)).not.toContain("network_router");
+  });
+});
+
+// Weekly learn, 2026-12-14. Altus's Jesse Hawthorne job (run_2317d1da…, 2026-12-09): "one 65” Sony Bravia RGB TV" priced the
+// 65-inch BRAVIA 7 under the BRAVIA 7's own name (D-Tools quote 46% higher). Like the BRAVIA 9, a Bravia RGB is priced as the
+// standard at the asked size, a placeholder named for the TV the rep asked for (Henry, 2026-11-03).
+describe("weekly learn (2026-12-14)", () => {
+  const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
+  async function built(o: object) {
+    const patterns = await loadPatterns();
+    const { scope, scopeHash, receiptId } = approvedScope({ ...none, ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    const selection = materialize(scope, pattern);
+    const catalog = Object.fromEntries(
+      patternRecordIds(pattern).map((id, i) => [
+        id,
+        id === pattern.parts!.product_id ? product(id, "Livewire", "PARTS", 1, 0.01, { laborItems: [] }) : product(id, "TestCo", `DEV-${i}`, 300, 150, { laborItems: [] }),
+      ]),
+    );
+    const { admitted } = await admitAll(pattern, catalog);
+    const result = compile(selection, admitted, pattern);
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    const proposal = bind(result.draft, { runId: "run_test", receiptId, approvalId: "ap_1", scopeHash, scope, policy: POLICY, releaseId: "rel" });
+    return { pattern, selection, proposal };
+  }
+
+  it("Jesse Hawthorne: a 65-inch Sony Bravia RGB is a placeholder at the 65-inch BRAVIA 7's price, named for the RGB", async () => {
+    const { pattern, selection, proposal } = await built({
+      client: "Jesse Hawthorne",
+      functional_systems: ["networking", "structured wiring", "TV"],
+      requested_changes: ["5 data drops", "2 Eero 7 Pros", "One 65\" Sony Bravia RGB TV"],
+      requested_quantities: [{ item: "data drops", quantity: 5 }, { item: "Eero 7 Pro", quantity: 2 }, { item: "65\" Sony Bravia RGB TV", quantity: 1 }],
+      unresolved_questions: ["Requested product: Sony Bravia RGB 65-inch TV"],
+    });
+    const tv = selection.lines.find((l) => l.role === "television")!;
+    expect(tv.placeholder_for).toBe("Sony Bravia RGB 65-inch TV");
+    expect(tv.record_id).toBe(pattern.roles.find((r) => r.role === "television")!.product_id);
+    expect(proposal.remaining_verification.filter((v) => /^Requested product/.test(v))).toEqual([]);
   });
 });
