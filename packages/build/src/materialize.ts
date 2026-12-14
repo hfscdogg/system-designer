@@ -858,7 +858,9 @@ function sizedTvs(scope: ScopeDraftV1, role: RoleSpec): Array<{ record_id: strin
     const n = /(?:^|[:;,(]\s*|\b(?:add|install|provide|supply|mount|new|and)\s+)(\d+|one|two|three|four|five|six)\s*(?:x\s*)?(?:new\s+)?$/.exec(c.slice(0, m.index));
     const quantity = given ?? (n ? (COUNT_WORDS[n[1]!] ?? Number(n[1])) : 1);
     const outdoor = OUTDOOR.test(c);
-    const worded = (role.word_variants ?? []).filter((v) => v.words.some((w) => hasWord(c, fold(w))));
+    // A word variant the TV's own words rule out stays off it ("65\" Bravia 9 RGB TV" is the BRAVIA 9 II PRO, not the
+    // BRAVIA 7 II True RGB; Henry, 2026-12-14).
+    const worded = (role.word_variants ?? []).filter((v) => v.words.some((w) => hasWord(c, fold(w))) && !(v.unless_also ?? []).some((u) => hasWord(c, fold(u))));
     const candidates = worded.length
       ? worded.map((v) => ({ sizes: v.sizes ?? (v.default_size ? [baseSize] : []), product_id: v.product_id, outdoor: false }))
       : [{ sizes: [baseSize], product_id: role.product_id, outdoor: false }, ...(role.variants ?? [])].filter((v) => !!v.outdoor === outdoor);
@@ -1866,7 +1868,10 @@ export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, n
     // Henry, 2026-11-03: the line is named for the product the request asks for, a placeholder at our equivalent's price.
     const asked = kept ?? (role && line.equivalent_of ? requestedProductFor(scope, role, line.equivalent_of) : undefined);
     if (asked) line.placeholder_for = asked;
-    const otherModel = !asked && !line.placeholder_for && role?.other_models ? otherModelAsked(scope, role) : undefined;
+    // A line priced as the model the request's own words name ("65\" Bravia 9 RGB": the XR90PRO, which is the BRAVIA 9 II
+    // PRO True RGB) is that model, not a stand-in for it (Henry, 2026-12-14).
+    const worded = !!role?.word_variants?.some((v) => v.product_id === line.record_id);
+    const otherModel = !asked && !line.placeholder_for && !worded && role?.other_models ? otherModelAsked(scope, role) : undefined;
     if (otherModel) line.placeholder_for = otherModel;
     // A placeholder for indoor cameras isn't listed under our outdoor camera's "Exterior" (Zack's Jinny's job, 2026-11-03).
     if (asked && /\b(indoor|interior)\b/i.test(asked) && /^exterior$/i.test(line.location)) line.location = "Interior";
