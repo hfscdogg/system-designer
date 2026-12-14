@@ -1,7 +1,7 @@
 {
   "schema": "architecture_pattern_v1",
   "pattern": "lighting_control",
-  "version": "2026-11-16.1",
+  "version": "2026-12-07.1",
   "title": "Lighting control",
   "applies_when_any": [
     "lighting_control"
@@ -104,6 +104,19 @@
       "critical": true,
       "systems": [
         "lighting_control"
+      ],
+      "count_terms": [
+        "smart switch",
+        "smart switches",
+        "light switch",
+        "light switches",
+        "lighting switch",
+        "lighting switches",
+        "dimmer switch",
+        "dimmer switches",
+        "smart dimmer",
+        "smart dimmers",
+        "dimmers"
       ],
       "retained_match": [
         "dimmer"

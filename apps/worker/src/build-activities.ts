@@ -12,6 +12,7 @@ import {
   PatternSpecSchema,
   budgetReadyLines,
   selectPattern,
+  withBrandTier,
   validateProposal,
   type AdmittedProduct,
   type CatalogEntry,
@@ -152,7 +153,9 @@ export function createBuildStage(deps: BuildDeps) {
       const a = await approved(runId);
       const acquired = await store.acquireBuild(runId, a.approvalId, a.scopeHash);
       if (!acquired.ok) return { ok: false, reason: acquired.reason };
-      const pattern = selectPattern(a.scope.functional_systems, deps.patterns);
+      const selected = selectPattern(a.scope.functional_systems, deps.patterns);
+      // The brand tier the rep asked for (Araknis or Access Networks access points) is frozen with the pattern.
+      const pattern = selected && withBrandTier(a.scope, selected);
       if (!pattern) {
         return { ok: false, reason: `no single approved architecture pattern covers ${a.scope.functional_systems.join(", ")}; Zack needs to review this scope` };
       }

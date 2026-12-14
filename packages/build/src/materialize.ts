@@ -1127,11 +1127,55 @@ function statedForProduct(scope: ScopeDraftV1, n: NamedProduct | undefined): num
   return scope.requested_quantities.find((q) => compact(q.item).includes(m))?.quantity ?? null;
 }
 
+/** The brand tier the request asks for on this role, if any (see RoleSpec.brand_tiers). */
+export function brandTier(scope: ScopeDraftV1, role: RoleSpec): NonNullable<RoleSpec["brand_tiers"]>[number] | undefined {
+  const texts = [...requestTexts(scope), ...scope.functional_systems.map(fold), ...(scope.devices ?? []).filter((d) => d.supplied_by === "livewire" && !d.existing).map((d) => fold(d.item))];
+  const any = (t: string, words: string[] | undefined) => !!words?.some((w) => hasWord(t, fold(w)));
+  return role.brand_tiers?.find(
+    (tier) =>
+      !texts.some((t) => any(t, tier.unless_also)) &&
+      texts.some((t) => any(t, tier.brands) && (!any(t, tier.ignore_with) || any(t, tier.unless_with))),
+  );
+}
+
+/**
+ * The pattern with each role's brand tier applied for this request: Araknis or Access Networks access points in place
+ * of eeros when the rep names the brand (Dillon, 2026-12-11). Idempotent: the tiers are taken off once applied.
+ */
+export function withBrandTier(scope: ScopeDraftV1, pattern: PatternSpec): PatternSpec {
+  if (!pattern.roles.some((r) => r.brand_tiers || r.tier_only)) return pattern;
+  let tiered = false;
+  const roles = pattern.roles.map((role) => {
+    const { brand_tiers: _tiers, ...rest } = role;
+    const tier = brandTier(scope, role);
+    if (!tier) return rest as RoleSpec;
+    tiered = true;
+    const quantity = tier.verify && rest.quantity.kind === "minimum" ? { ...rest.quantity, verify: tier.verify } : rest.quantity;
+    const { verify_without: _eeroOnly, word_variants: _words, ...base } = rest;
+    return {
+      ...base,
+      product_id: tier.product_id,
+      model: tier.model,
+      label: tier.label,
+      capability: tier.capability,
+      quantity,
+      ...(tier.hours_each !== undefined ? { hours_each: tier.hours_each } : {}),
+      ...(tier.customer_note ? { customer_note: tier.customer_note } : {}),
+      ...(tier.retained_match ? { retained_match: tier.retained_match } : {}),
+      ...(tier.count_terms ? { count_terms: [...(base.count_terms ?? []), ...tier.count_terms] } : {}),
+      ...(tier.verify_without ? { verify_without: tier.verify_without } : {}),
+    } as RoleSpec;
+  });
+  // Brand-only gear (the router) stays when a tier applies and goes when none does; either way it is settled once.
+  return { ...pattern, roles: roles.filter((r) => tiered || !r.tier_only).map(({ tier_only: _settled, ...r }) => r as RoleSpec) };
+}
+
 /**
  * admitted: the D-Tools records admitted in this run. A device, service or parts record outside it (a retired SKU)
  * is listed to price instead of stopping the build; omitted, every record is taken as admitted.
  */
-export function materialize(given: ScopeDraftV1, pattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
+export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
+  const pattern = withBrandTier(given, approvedPattern);
   // A scope that lists its devices prices from that list: Livewire's new devices are the counts, the customer's are
   // left out. A device list is never a set of totals over its items.
   const stated = withPackages(withDevices(given, pattern.roles), pattern);
