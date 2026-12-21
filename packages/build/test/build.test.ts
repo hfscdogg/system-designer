@@ -4516,3 +4516,49 @@ describe("Bravia RGB prices the BRAVIA 7 II True RGB (Henry, 2026-12-14)", () =>
     expect(lines.map((l) => l.record_id).sort()).toEqual([rgb("K65XR70M2"), role.product_id, pro].sort());
   });
 });
+
+// Weekly learn, 2026-12-21. Dillon's David Frediani job (run_a2747343… to run_8586e62c…, 2026-12-18, 9 runs): two cameras,
+// a floodlight camera and two motion floodlights. "Outdoor lighting" priced 6 Lutron dimmers nobody asked for; "Remove 6
+// lutron switches" then took out the Araknis PoE camera switch and left the dimmers, and three tries to add a switch back
+// changed nothing.
+describe("weekly learn (2026-12-21)", () => {
+  const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
+  async function job(o: Parameters<typeof approvedScope>[0]) {
+    const patterns = await loadPatterns();
+    const { scope } = approvedScope({ ...none, ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    return { scope, pattern, selection: materialize(scope, pattern) };
+  }
+  const roles = (s: ReturnType<typeof materialize>) => s.lines.map((l) => l.role);
+  const frediani = [
+    "1 outdoor PoE camera for the back patio",
+    "1 outdoor PoE camera for the side yard and garden",
+    "1 hardwired floodlight camera for the far side of the backyard",
+    "1 compatible 2 TB network video recorder (NVR)",
+    "1 PoE switch, 8 port",
+    "1 outdoor motion-sensing floodlight near the patio door",
+    "1 outdoor motion-sensing floodlight for the side walkway, pending final location confirmation",
+  ];
+
+  it("David Frediani: outdoor floodlights on a camera job are no lighting control and withhold nothing", async () => {
+    const { scope, selection } = await job({ client: "David Frediani", functional_systems: ["cameras", "outdoor lighting", "structured wiring"], requested_changes: frediani });
+    expect(scope.functional_systems).not.toContain("lighting_control");
+    expect(roles(selection)).not.toContain("smart_dimmer");
+    expect(roles(selection)).toContain("camera_poe_switch");
+    expect(selection.unresolved).toEqual([]);
+    // Lighting itself, or lighting control outdoors, is still lighting control.
+    expect((await job({ functional_systems: ["lighting"], requested_changes: ["Install 6 dimmers"] })).scope.functional_systems).toContain("lighting_control");
+    expect((await job({ functional_systems: ["outdoor lighting control"], requested_changes: ["Install 6 dimmers"] })).scope.functional_systems).toContain("lighting_control");
+  });
+
+  it("David Frediani: removing \"6 lutron switches\" removes the Lutron dimmers, not the Araknis PoE camera switch", async () => {
+    for (const removal of ["6 Lutron switches", "Lutron switches"]) {
+      const { selection } = await job({ functional_systems: ["cameras", "lighting control"], requested_changes: frediani, excluded_scope: [removal] });
+      expect(roles(selection)).not.toContain("smart_dimmer");
+      expect(roles(selection)).toContain("camera_poe_switch");
+    }
+    // The switch's own brand still removes it.
+    const { selection } = await job({ functional_systems: ["cameras"], requested_changes: frediani, excluded_scope: ["Araknis switch"] });
+    expect(roles(selection)).not.toContain("camera_poe_switch");
+  });
+});

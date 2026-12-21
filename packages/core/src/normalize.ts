@@ -35,7 +35,7 @@ const FUNCTIONAL_SYSTEMS: Array<[canonical: string, patterns: RegExp[]]> = [
   // Linear (tape) lighting is a fixture kit with its electrician labor, not a Lutron control system (Henry, 2026-11-09:
   // "10' linear lighting in the kitchen" priced a RadioRA processor and six dimmers).
   ["linear_lighting", [/\b(linear (lighting|lights?)|(led )?tape (lighting|lights?)|led tape|strip (lighting|lights?)|light ?strips?|under[- ]?cabinet (lighting|lights?)|cove (lighting|lights?)|toe[- ]?kick (lighting|lights?))\b/]],
-  ["lighting_control", [/\b(lighting control|lutron|dimmers?|keypads? for lighting|(?<!(linear|tape|strip|cabinet|cove|kick) )lighting)\b/]],
+  ["lighting_control", [/\b(lighting control|lutron|dimmers?|keypads? for lighting|(?<!(linear|tape|strip|cabinet|cove|kick|outdoor|exterior|landscape|security|motion|motion-sensing|path|pathway|flood) )lighting)\b/]],
   ["motorized_shades", [/\b(shades?|blinds|motorized (window )?treatments?)\b/]],
   // Residential smart locks (a Yale or Schlage deadbolt) are their own system; card-access doors are access control.
   ["smart_locks", [/\b(smart (door )?locks?|door locks?|deadbolts?|keypad locks?|keyless (entry|locks?)|yale( assure)?|schlage|kwikset)\b/]],
@@ -219,11 +219,17 @@ const KEPT_GEAR = /\b(existing|current|reconnect\w*|reinstall\w*|retain\w*|keep|
 const COMPONENT_SYSTEMS = /^(surge( protection| protectors?| suppression)?|power (protection|conditioning|conditioners?|management)|(battery backup|ups)( power)?|projection( screens?| systems?)?|projectors?( screens?)?)$/;
 const COMPONENT_HOSTS = ["audio_video", "home_theater", "networking"];
 
+const CAMERA_JOB_LIGHTING = /^(outdoor|exterior|landscape|security|motion|motion-sensing|flood) ?(lighting|lights?|floodlights?|flood lights?)$/;
+
 function withoutComponentSystems(systems: string[]): string[] {
   // Alarm.com monitoring on a camera or doorbell job with no alarm system is the devices' video plan, a question for the
   // rep, not a system no pattern covers (Dillon's Jennifer Levy job, 2026-11-19: "alarm_monitoring" withheld the total).
   const videoOnly = !systems.includes("intrusion_security") && systems.some((s) => s === "video_doorbell" || s === "video_surveillance");
-  const kept = videoOnly ? systems.filter((s) => s !== "alarm_monitoring") : systems;
+  const monitored = videoOnly ? systems.filter((s) => s !== "alarm_monitoring") : systems;
+  // Outdoor or motion floodlights on a camera job are the cameras' lights or an electrician's fixtures, not a system no
+  // pattern covers (Dillon's Frediani job, 2026-12-18: "outdoor lighting" priced 6 Lutron dimmers, then withheld the total).
+  const cameras = systems.includes("video_surveillance");
+  const kept = cameras ? monitored.filter((s) => !CAMERA_JOB_LIGHTING.test(s)) : monitored;
   if (!kept.some((s) => COMPONENT_HOSTS.includes(s))) return kept;
   return kept.filter((s) => !COMPONENT_SYSTEMS.test(s));
 }
