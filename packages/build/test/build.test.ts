@@ -4551,6 +4551,41 @@ describe("weekly learn (2026-12-21)", () => {
     expect((await job({ functional_systems: ["outdoor lighting control"], requested_changes: ["Install 6 dimmers"] })).scope.functional_systems).toContain("lighting_control");
   });
 
+  const device = (item: string, quantity: number, room: string | null) => ({ item, quantity, room, supplied_by: "livewire" as const, existing: false });
+  const floodlightLine = "Requested product: outdoor motion-sensing floodlight × 2 (no Livewire standard; priced in the final proposal)";
+
+  it("1 floodlight camera and 2 motion floodlights are 1 camera and 2 lights to price, not 3 cameras", async () => {
+    const cameras = ["cameras"];
+    // As a device list, as stated counts and as the changes' own counts.
+    const devices = [device("outdoor PoE camera", 2, "exterior"), device("hardwired floodlight camera", 1, "backyard"), device("outdoor motion-sensing floodlight", 1, "patio door"), device("outdoor motion-sensing floodlight", 1, "side walkway")];
+    const requested_quantities = [{ item: "outdoor PoE camera", quantity: 2 }, { item: "hardwired floodlight camera", quantity: 1 }, { item: "outdoor motion-sensing floodlight", quantity: 2 }];
+    for (const o of [{ devices }, { requested_quantities }, {}]) {
+      const { selection } = await job({ functional_systems: cameras, requested_changes: frediani, ...o });
+      expect(selection.lines.find((l) => l.role === "floodlight_camera")?.quantity).toBe(1);
+      expect(selection.to_verify.filter((v) => /floodlight/.test(v))).toEqual([floodlightLine]);
+    }
+    // Taking the lights off the job takes them off the list, and leaves the camera.
+    const { selection } = await job({ functional_systems: cameras, requested_changes: frediani, requested_quantities, excluded_scope: ["motion-sensing floodlights"] });
+    expect(selection.lines.find((l) => l.role === "floodlight_camera")?.quantity).toBe(1);
+    expect(selection.to_verify.filter((v) => /floodlight/.test(v))).toEqual([]);
+    // And after the revision has dropped their phrases too.
+    const after = await job({ functional_systems: cameras, requested_changes: frediani.filter((c) => !/motion-sensing/.test(c)), requested_quantities: requested_quantities.slice(0, 2), excluded_scope: ["2 motion floodlights"] });
+    expect(after.selection.lines.find((l) => l.role === "floodlight_camera")?.quantity).toBe(1);
+  });
+
+  it("floodlights on a camera job that names no floodlight camera are still the cameras", async () => {
+    const { selection } = await job({ functional_systems: ["cameras"], requested_changes: ["2 outdoor cameras", "2 floodlights at the driveway"], requested_quantities: [{ item: "outdoor cameras", quantity: 2 }, { item: "floodlights", quantity: 2 }] });
+    expect(selection.lines.find((l) => l.role === "floodlight_camera")?.quantity).toBe(2);
+    expect(selection.to_verify).toEqual([]);
+  });
+
+  // A three-TV hang budget (run_d22d9e97…, 2026-12-01) carried a conduit run read from "visible wire molding", days before
+  // wire molding stopped pricing one. This holds that fix.
+  it("visible wire molding is a cord channel, not a conduit run", async () => {
+    const { selection } = await job({ functional_systems: ["TV mounting"], project_type: "retrofit", requested_changes: ["Install three client-supplied TVs", "Bring power to the TV using visible wire molding", "Move electrical near the mantel so there is less of a wire mold run", "Relocate the existing outlet so it sits behind the TV"] });
+    expect(selection.labor_allowances.map((a) => a.key)).not.toContain("conduit");
+  });
+
   it("David Frediani: removing \"6 lutron switches\" removes the Lutron dimmers, not the Araknis PoE camera switch", async () => {
     for (const removal of ["6 Lutron switches", "Lutron switches"]) {
       const { selection } = await job({ functional_systems: ["cameras", "lighting control"], requested_changes: frediani, excluded_scope: [removal] });
