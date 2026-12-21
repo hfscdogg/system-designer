@@ -261,6 +261,53 @@ function withDevices(scope: ScopeDraftV1, roles: RoleSpec[]): ScopeDraftV1 {
   };
 }
 
+const FLOODLIGHT = /\b(flood ?-?lights?|motion(?:[- ](?:sensing|sensor|activated))? lights?)\b/i;
+const FLOODLIGHT_CAMERA = /\b(cameras?|cams?)\b/i;
+/** Where a fixture goes, after its name: "near the patio door", "for the side walkway". */
+const FIXTURE_PLACE = /\s*(?:[,;:(]|\b(?:near|by|at|on|in|for|over|above|along|outside|to|with)\b).*$/i;
+
+/**
+ * Floodlight fixtures beside a floodlight camera are lights, not more cameras: "1 hardwired floodlight camera" and "1
+ * outdoor motion-sensing floodlight near the patio door" are one camera and one light. No Livewire standard covers the
+ * light, so it is listed to price (Dillon's camera job, 2026-12-18: 1 floodlight camera and 2 motion floodlights priced
+ * as 3 floodlight cameras, and "make it 1" then dropped the 2 floodlights without a word). On a request that names no
+ * floodlight camera, "2 floodlights at the driveway" still asks for the cameras.
+ */
+function floodlightFixtures(scope: ScopeDraftV1, pattern: PatternSpec): { scope: ScopeDraftV1; listed: string[] } {
+  const none = { scope, listed: [] };
+  if (!pattern.roles.some((r) => r.role === "floodlight_camera")) return none;
+  const light = (t: string) => FLOODLIGHT.test(t) && !FLOODLIGHT_CAMERA.test(t);
+  const camera = (t: string) => FLOODLIGHT.test(t) && FLOODLIGHT_CAMERA.test(t);
+  // Named as its own item, not in a phrase about both ("wiring as needed for the floodlight fixtures" is no fixture).
+  const counted = scope.requested_changes.flatMap((c) => {
+    const m = /^\s*(\d+)\s*(?:x|×)?\s+(.+)$/i.exec(c);
+    return m ? [{ item: m[2]!, quantity: Number(m[1]) }] : [];
+  });
+  const devices = scope.devices ?? [];
+  const items = [...devices.map((d) => d.item), ...scope.requested_quantities.map((q) => q.item), ...counted.map((q) => q.item)];
+  // Taken out by the rep ("remove the motion floodlights"): the lights go, the floodlight camera still on the job stays.
+  const removed = scope.excluded_scope.some(light);
+  if (!items.some(camera) || !(items.some(light) || removed)) return none;
+  const ours = devices.filter((d) => d.supplied_by === "livewire" && !d.existing && light(d.item));
+  // The device list is the count when there is one; then the stated counts; then the changes' own.
+  const source = devices.some((d) => light(d.item)) ? ours : scope.requested_quantities.some((q) => light(q.item)) ? scope.requested_quantities.filter((q) => light(q.item)) : counted.filter((q) => light(q.item));
+  const counts = new Map<string, number>();
+  for (const q of source) {
+    if (EXISTING_ITEM.test(fold(q.item)) || OWNED_ITEM.test(q.item)) continue;
+    const name = fold(q.item).replace(FIXTURE_PLACE, "").replace(/lights$/, "light").trim();
+    if (q.quantity > 0) counts.set(name, (counts.get(name) ?? 0) + q.quantity);
+  }
+  return {
+    scope: {
+      ...scope,
+      requested_quantities: scope.requested_quantities.filter((q) => !light(q.item)),
+      excluded_scope: scope.excluded_scope.filter((x) => !light(x)),
+      ...(scope.devices ? { devices: devices.filter((d) => !light(d.item)) } : {}),
+    },
+    listed: removed ? [] : [...counts].map(([name, n]) => `Requested product: ${name}${n > 1 ? ` × ${n}` : ""} (no Livewire standard; priced in the final proposal)`),
+  };
+}
+
 /** A count of what the customer already has ("5 existing speakers") is not a count of new devices. */
 const EXISTING_ITEM = /\b(existing|current|currently|retained|keep|kept|keeping|reuse|reused|old)\b/;
 
@@ -697,6 +744,17 @@ function movedNeedingMount(scope: ScopeDraftV1, terms: string[]): number {
   return moveChanges(scope).filter(names).length;
 }
 
+/** Makers whose name in a removal says which device it means. */
+const REMOVAL_BRANDS = ["lutron", "control4", "araknis", "eero", "access networks", "ruckus", "unifi", "ubiquiti", "luma", "alarm.com", "sonos", "sony", "samsung", "lg", "klipsch", "wattbox", "apple", "sanus", "strong", "wirepath", "ovrc"];
+/** Nouns a rep uses for a device of any kind once its maker is named ("Lutron switches", "Sonos speakers"). */
+const GENERIC_DEVICE = new Set(["switch", "switches", "dimmer", "dimmers", "device", "devices", "unit", "units", "item", "items", "equipment", "product", "products"]);
+
+/** The makers this role prices: the first words of its label, its variants' and its brand tiers' labels, as REMOVAL_BRANDS spells them. */
+function roleBrands(role: RoleSpec): Set<string> {
+  const labels = [role.label, ...(role.word_variants ?? []).map((v) => v.label ?? ""), ...(role.brand_tiers ?? []).map((t) => (t as { label?: string }).label ?? "")].map(fold);
+  return new Set(REMOVAL_BRANDS.filter((b) => labels.some((l) => l.startsWith(`${b} `) || l === b)));
+}
+
 const DEVICE_NOUNS = ["access", "point", "node", "unit", "device", "system", "network", "equipment"];
 const BEYOND_COUNT = /\b(additional|extra|more|further|spare|other)\b/;
 const FILLER = new Set(["the", "a", "an", "any", "all", "existing", "new", "livewire", "of", "and"]);
@@ -708,12 +766,19 @@ const FILLER = new Set(["the", "a", "an", "any", "all", "existing", "new", "live
  */
 function excluded(scope: ScopeDraftV1, role: RoleSpec): boolean {
   const terms = [...roleTerms(role), ...(role.count_terms ?? []).map(fold)];
+  const own = roleBrands(role);
   return scope.excluded_scope.some((raw) => {
     // The model as printed on the budget, alone or in a line ("Araknis Networks AN-220-SW-R-8-POE × 1").
     if (role.model && (compact(raw) === compact(role.model) || (compact(role.model).length >= 6 && compact(raw).includes(compact(role.model))))) return true;
     const item = fold(raw);
     // "No additional eeros" limits the count ("only need 1 eero"); it doesn't remove the device.
     if (BEYOND_COUNT.test(item)) return false;
+    // Another maker's device: "Lutron switches" removes the Lutron dimmers, not the Araknis PoE switch (Dillon's
+    // Frediani job, 2026-12-18: "Remove 6 lutron switches" took out the camera switch and left the dimmers).
+    const named = REMOVAL_BRANDS.filter((b) => hasWord(item, b));
+    if (named.length && !named.some((b) => own.has(b))) return false;
+    // This maker's device by its brand and a generic noun, with or without a count: "6 Lutron switches".
+    if (named.length && item.split(/[\s/-]+/).every((w) => !w || FILLER.has(w) || /^\d+$/.test(w) || own.has(w) || named.some((b) => b.split(" ").includes(w)) || GENERIC_DEVICE.has(w))) return true;
     const hit = terms.filter((t) => hasWord(item, t));
     if (!hit.length) return false;
     // Once the item names the role, the role's own words ("eero Pro 7 mesh Wi-Fi") and generic device
@@ -1176,8 +1241,9 @@ export function withBrandTier(scope: ScopeDraftV1, pattern: PatternSpec): Patter
  * admitted: the D-Tools records admitted in this run. A device, service or parts record outside it (a retired SKU)
  * is listed to price instead of stopping the build; omitted, every record is taken as admitted.
  */
-export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
-  const pattern = withBrandTier(given, approvedPattern);
+export function materialize(received: ScopeDraftV1, approvedPattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
+  const pattern = withBrandTier(received, approvedPattern);
+  const { scope: given, listed: floodlights } = floodlightFixtures(received, pattern);
   // A scope that lists its devices prices from that list: Livewire's new devices are the counts, the customer's are
   // left out. A device list is never a set of totals over its items.
   const stated = withPackages(withDevices(given, pattern.roles), pattern);
@@ -1215,7 +1281,7 @@ export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, n
   const notAsked = new Set<string>();
   /** Mount roles that skip the TVs standing on furniture. */
   const standingTvRoles = new Set<string>();
-  const toVerify: string[] = [];
+  const toVerify: string[] = [...floodlights];
   const verifyOnly = new Set<string>();
   /** Roles priced as placeholders for another brand's devices on the system of that brand the customer keeps. */
   const keptBrandPlaceholders = new Map<string, string>();

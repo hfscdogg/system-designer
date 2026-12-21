@@ -5,6 +5,7 @@ import {
   buildReceipt,
   computeBlockers,
   describeScopeChanges,
+  withoutReadded,
   systemsMentioned,
   hashCanonical,
   normalizeExtraction,
@@ -132,7 +133,8 @@ export function createActivities(deps: ActivityDeps): RunActivities {
       await store.appendEvent(runId, "revision_unmapped", "system", { model, parentRunId, errors: patch.ok ? [] : patch.errors });
       return { ok: false, reason: notPlaced(change, true) };
     }
-    const revised = applyClarification(base, patch.value);
+    // A device removed earlier and added back now is priced again.
+    const revised = withoutReadded(base, applyClarification(base, patch.value), change);
     // Open questions about something the revision removed no longer apply.
     const removed = revised.excluded_scope.filter((x) => !base.excluded_scope.includes(x)).map((x) => x.toLowerCase());
     revised.unresolved_questions = revised.unresolved_questions.filter((q) => !removed.some((x) => q.toLowerCase().includes(x)));
