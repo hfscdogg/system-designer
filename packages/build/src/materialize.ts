@@ -697,6 +697,17 @@ function movedNeedingMount(scope: ScopeDraftV1, terms: string[]): number {
   return moveChanges(scope).filter(names).length;
 }
 
+/** Makers whose name in a removal says which device it means. */
+const REMOVAL_BRANDS = ["lutron", "control4", "araknis", "eero", "access networks", "ruckus", "unifi", "ubiquiti", "luma", "alarm.com", "sonos", "sony", "samsung", "lg", "klipsch", "wattbox", "apple", "sanus", "strong", "wirepath", "ovrc"];
+/** Nouns a rep uses for a device of any kind once its maker is named ("Lutron switches", "Sonos speakers"). */
+const GENERIC_DEVICE = new Set(["switch", "switches", "dimmer", "dimmers", "device", "devices", "unit", "units", "item", "items", "equipment", "product", "products"]);
+
+/** The makers this role prices: the first words of its label, its variants' and its brand tiers' labels, as REMOVAL_BRANDS spells them. */
+function roleBrands(role: RoleSpec): Set<string> {
+  const labels = [role.label, ...(role.word_variants ?? []).map((v) => v.label ?? ""), ...(role.brand_tiers ?? []).map((t) => (t as { label?: string }).label ?? "")].map(fold);
+  return new Set(REMOVAL_BRANDS.filter((b) => labels.some((l) => l.startsWith(`${b} `) || l === b)));
+}
+
 const DEVICE_NOUNS = ["access", "point", "node", "unit", "device", "system", "network", "equipment"];
 const BEYOND_COUNT = /\b(additional|extra|more|further|spare|other)\b/;
 const FILLER = new Set(["the", "a", "an", "any", "all", "existing", "new", "livewire", "of", "and"]);
@@ -708,12 +719,19 @@ const FILLER = new Set(["the", "a", "an", "any", "all", "existing", "new", "live
  */
 function excluded(scope: ScopeDraftV1, role: RoleSpec): boolean {
   const terms = [...roleTerms(role), ...(role.count_terms ?? []).map(fold)];
+  const own = roleBrands(role);
   return scope.excluded_scope.some((raw) => {
     // The model as printed on the budget, alone or in a line ("Araknis Networks AN-220-SW-R-8-POE × 1").
     if (role.model && (compact(raw) === compact(role.model) || (compact(role.model).length >= 6 && compact(raw).includes(compact(role.model))))) return true;
     const item = fold(raw);
     // "No additional eeros" limits the count ("only need 1 eero"); it doesn't remove the device.
     if (BEYOND_COUNT.test(item)) return false;
+    // Another maker's device: "Lutron switches" removes the Lutron dimmers, not the Araknis PoE switch (Dillon's
+    // Frediani job, 2026-12-18: "Remove 6 lutron switches" took out the camera switch and left the dimmers).
+    const named = REMOVAL_BRANDS.filter((b) => hasWord(item, b));
+    if (named.length && !named.some((b) => own.has(b))) return false;
+    // This maker's device by its brand and a generic noun, with or without a count: "6 Lutron switches".
+    if (named.length && item.split(/[\s/-]+/).every((w) => !w || FILLER.has(w) || /^\d+$/.test(w) || own.has(w) || named.some((b) => b.split(" ").includes(w)) || GENERIC_DEVICE.has(w))) return true;
     const hit = terms.filter((t) => hasWord(item, t));
     if (!hit.length) return false;
     // Once the item names the role, the role's own words ("eero Pro 7 mesh Wi-Fi") and generic device
