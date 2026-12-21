@@ -471,7 +471,8 @@ function pricedProduct(question: string, lines: BoundLine[]): boolean {
   if (CLIENT_SUPPLIED.test(m[1]!)) return true;
   const asked = compactText(m[1]!);
   if (asked.length < 3) return false;
-  const askedWords = new Set(modelWords(m[1]!));
+  // A size is the same however it's written: "65-inch" is the line's 65" (Altus's Hawthorne job, 2026-12-09).
+  const askedWords = new Set(modelWords(m[1]!.replace(/\b(\d{2,3})\s*-?\s*inch(?:es)?\b/gi, "$1")));
   const within = (xs: string[], set: Set<string>) => xs.length > 0 && xs.every((x) => set.has(x));
   // A word that names another model of the line's product ("Sonos Amp Multi" is not the Sonos Amp priced;
   // Zack's Paulenich job, 2026-10-26) means the request is for something else.
