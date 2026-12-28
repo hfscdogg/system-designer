@@ -261,6 +261,53 @@ function withDevices(scope: ScopeDraftV1, roles: RoleSpec[]): ScopeDraftV1 {
   };
 }
 
+const FLOODLIGHT = /\b(flood ?-?lights?|motion(?:[- ](?:sensing|sensor|activated))? lights?)\b/i;
+const FLOODLIGHT_CAMERA = /\b(cameras?|cams?)\b/i;
+/** Where a fixture goes, after its name: "near the patio door", "for the side walkway". */
+const FIXTURE_PLACE = /\s*(?:[,;:(]|\b(?:near|by|at|on|in|for|over|above|along|outside|to|with)\b).*$/i;
+
+/**
+ * Floodlight fixtures beside a floodlight camera are lights, not more cameras: "1 hardwired floodlight camera" and "1
+ * outdoor motion-sensing floodlight near the patio door" are one camera and one light. No Livewire standard covers the
+ * light, so it is listed to price (Dillon's camera job, 2026-12-18: 1 floodlight camera and 2 motion floodlights priced
+ * as 3 floodlight cameras, and "make it 1" then dropped the 2 floodlights without a word). On a request that names no
+ * floodlight camera, "2 floodlights at the driveway" still asks for the cameras.
+ */
+function floodlightFixtures(scope: ScopeDraftV1, pattern: PatternSpec): { scope: ScopeDraftV1; listed: string[] } {
+  const none = { scope, listed: [] };
+  if (!pattern.roles.some((r) => r.role === "floodlight_camera")) return none;
+  const light = (t: string) => FLOODLIGHT.test(t) && !FLOODLIGHT_CAMERA.test(t);
+  const camera = (t: string) => FLOODLIGHT.test(t) && FLOODLIGHT_CAMERA.test(t);
+  // Named as its own item, not in a phrase about both ("wiring as needed for the floodlight fixtures" is no fixture).
+  const counted = scope.requested_changes.flatMap((c) => {
+    const m = /^\s*(\d+)\s*(?:x|×)?\s+(.+)$/i.exec(c);
+    return m ? [{ item: m[2]!, quantity: Number(m[1]) }] : [];
+  });
+  const devices = scope.devices ?? [];
+  const items = [...devices.map((d) => d.item), ...scope.requested_quantities.map((q) => q.item), ...counted.map((q) => q.item)];
+  // Taken out by the rep ("remove the motion floodlights"): the lights go, the floodlight camera still on the job stays.
+  const removed = scope.excluded_scope.some(light);
+  if (!items.some(camera) || !(items.some(light) || removed)) return none;
+  const ours = devices.filter((d) => d.supplied_by === "livewire" && !d.existing && light(d.item));
+  // The device list is the count when there is one; then the stated counts; then the changes' own.
+  const source = devices.some((d) => light(d.item)) ? ours : scope.requested_quantities.some((q) => light(q.item)) ? scope.requested_quantities.filter((q) => light(q.item)) : counted.filter((q) => light(q.item));
+  const counts = new Map<string, number>();
+  for (const q of source) {
+    if (EXISTING_ITEM.test(fold(q.item)) || OWNED_ITEM.test(q.item)) continue;
+    const name = fold(q.item).replace(FIXTURE_PLACE, "").replace(/lights$/, "light").trim();
+    if (q.quantity > 0) counts.set(name, (counts.get(name) ?? 0) + q.quantity);
+  }
+  return {
+    scope: {
+      ...scope,
+      requested_quantities: scope.requested_quantities.filter((q) => !light(q.item)),
+      excluded_scope: scope.excluded_scope.filter((x) => !light(x)),
+      ...(scope.devices ? { devices: devices.filter((d) => !light(d.item)) } : {}),
+    },
+    listed: removed ? [] : [...counts].map(([name, n]) => `Requested product: ${name}${n > 1 ? ` × ${n}` : ""} (no Livewire standard; priced in the final proposal)`),
+  };
+}
+
 /** A count of what the customer already has ("5 existing speakers") is not a count of new devices. */
 const EXISTING_ITEM = /\b(existing|current|currently|retained|keep|kept|keeping|reuse|reused|old)\b/;
 
@@ -1194,8 +1241,9 @@ export function withBrandTier(scope: ScopeDraftV1, pattern: PatternSpec): Patter
  * admitted: the D-Tools records admitted in this run. A device, service or parts record outside it (a retired SKU)
  * is listed to price instead of stopping the build; omitted, every record is taken as admitted.
  */
-export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
-  const pattern = withBrandTier(given, approvedPattern);
+export function materialize(received: ScopeDraftV1, approvedPattern: PatternSpec, namedProducts: NamedProduct[] = [], admitted?: ReadonlySet<string>): Selection {
+  const pattern = withBrandTier(received, approvedPattern);
+  const { scope: given, listed: floodlights } = floodlightFixtures(received, pattern);
   // A scope that lists its devices prices from that list: Livewire's new devices are the counts, the customer's are
   // left out. A device list is never a set of totals over its items.
   const stated = withPackages(withDevices(given, pattern.roles), pattern);
@@ -1233,7 +1281,7 @@ export function materialize(given: ScopeDraftV1, approvedPattern: PatternSpec, n
   const notAsked = new Set<string>();
   /** Mount roles that skip the TVs standing on furniture. */
   const standingTvRoles = new Set<string>();
-  const toVerify: string[] = [];
+  const toVerify: string[] = [...floodlights];
   const verifyOnly = new Set<string>();
   /** Roles priced as placeholders for another brand's devices on the system of that brand the customer keeps. */
   const keptBrandPlaceholders = new Map<string, string>();

@@ -11,6 +11,7 @@ import {
   hashCanonical,
   normalizeExtraction,
   describeScopeChanges,
+  withoutReadded,
   isAddOnRequest,
   systemsMentioned,
   normalizeFunctionalSystems,
@@ -420,5 +421,33 @@ describe("an amplifier job the model labels audio/video", () => {
   });
   it("stays a TV job when a request names the TV", () => {
     expect(systems(["Audio/video"], ["Mount the 65-inch TV", "Add an amp for the TV's speakers"])).toContain("audio_video");
+  });
+});
+
+// Weekly learn follow-up, 2026-12-21: on Dillon's camera job (2026-12-18) three tries to add a switch back changed nothing, because
+// the earlier removal kept taking it out.
+describe("a device the rep removed and adds back", () => {
+  const left = (excluded: string[], change: string, added: string[] = []) => {
+    const before = completeExtraction({ excluded_scope: excluded });
+    const after = { ...structuredClone(before), excluded_scope: [...excluded, ...added] };
+    return withoutReadded(before, after, change).excluded_scope;
+  };
+  it("is no longer excluded, however the rep words it", () => {
+    for (const change of ["add 1 8 port managed network switch", "adding quantity 1 of a araknes 8 port managed switch", "add the PoE switch back", "put the switch back"]) {
+      expect(left(["PoE switch"], change), change).toEqual([]);
+      expect(left(["network switch"], change), change).toEqual([]);
+    }
+    expect(left(["6 Lutron switches", "Painting"], "add 3 Lutron switches")).toEqual(["Painting"]);
+    expect(left(["Halo remote"], "Add the Halo remote and a second Apple TV")).toEqual([]);
+  });
+  it("stays excluded when the change adds something else, or names it only in passing", () => {
+    expect(left(["6 Lutron switches"], "add an Araknis 8 port switch")).toEqual(["6 Lutron switches"]);
+    expect(left(["PoE switch"], "add 2 smart light switches")).toEqual(["PoE switch"]);
+    expect(left(["TV mount"], "add a soundbar mount")).toEqual(["TV mount"]);
+    expect(left(["Router"], "add 2 eeros to the customer's router")).toEqual(["Router"]);
+    expect(left(["Router"], "add 2 eeros, customer has their own router")).toEqual(["Router"]);
+    expect(left(["Keypad"], "don't add the keypad")).toEqual(["Keypad"]);
+    // A removal in the same change is the newest word on it.
+    expect(left([], "add 2 cameras and leave out the switch", ["switch"])).toEqual(["switch"]);
   });
 });

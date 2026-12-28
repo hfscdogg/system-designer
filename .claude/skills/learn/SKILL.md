@@ -98,7 +98,7 @@ Rank problems by how often they happen and how much money they move. For each on
 
 Email henry@getlivewire.com and nobody else. Subject: `System Designer — week of <date>`. Plain text, about one page, in this order:
 
-1. **Decisions for you** first. Each (b) item with the evidence, a recommendation and how to answer ("reply 1, 2 or 3"). Carry forward every decision Henry hasn't answered and say how long it has waited ("waiting 2 weeks"). Look for his answers in his replies to last week's summary email before you list it again.
+1. **Decisions for you** first. Each (b) item with the evidence, a recommendation and how to answer ("reply 1, 2 or 3"). Carry forward every decision Henry hasn't answered and say how long it has waited ("waiting 2 weeks"). Look for his answers in his replies to last week's summary email before you list it again. Then check whether the answer already shipped: search the merged PRs (`git log origin/main --grep`) and the `basis` notes in `packages/build/patterns/` for the item. The speaker-relocation and HomeWorks questions were answered and merged on Nov 17 (#119) but were still listed as open on Dec 21.
 2. **This week in numbers:**
    - Runs, jobs, blocks, retainers sent and paid.
    - **By rep:** runs this week and last week for each rep, and name the reps with none (from `requester`; the reps are Zack, Dillon, Marshall, Morgan and Altus).

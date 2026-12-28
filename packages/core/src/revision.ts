@@ -46,3 +46,42 @@ export function describeScopeChanges(before: ScopeExtraction, after: ScopeExtrac
   value("Labor hours", before.labor_hours ?? null, after.labor_hours ?? null, (v: number | null) => (v === null ? "estimated" : `${v} h`));
   return out;
 }
+
+const ADDS = /\b(?:(?:re-?)?add(?:s|ed|ing)?|put)\b\s+(.*)$/;
+const NOT_ADDED = /\b(no|not|don'?t|doesn'?t|without|never|remove|removing|instead)\b/;
+/** What follows says where it goes or what it works with, not what is added: "add 2 eeros to the customer's router". */
+const AFTER_ITEM = /\s+(?:with|to|for|on|in|near|behind|by|at|from|using|beside)\s.*$/;
+const THEIRS = /\b(existing|current|customer|client|homeowner|their|his|her|own)\b/;
+/** Words of a removal that say which kind of switch or gear, which a rep may leave out or word differently when adding it back. */
+const LOOSE = new Set(["the", "a", "an", "any", "all", "new", "livewire", "of", "and", "port", "poe", "managed", "unmanaged", "ethernet", "unit", "device"]);
+/** A light switch is no network switch. */
+const LIGHTING = /\b(lights?|lighting|dimmers?|lutron|keypads?)\b/;
+const words = (t: string) => t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => w.replace(/(?<=ch|sh|x|ss)es$|(?<=[a-z]{2}[^s])s$/, ""));
+
+/**
+ * A device the rep removed and now adds back is no longer excluded: "remove the PoE switch", then "add 1 8 port managed
+ * network switch". Left on the list, the removal keeps taking the device out and the revision changes nothing (Dillon's
+ * camera job, 2026-12-18: three tries to add a switch back). Only removals from before this change are lifted, and only
+ * when the change names all of their words: "add an Araknis switch" does not bring back the Lutron switches.
+ */
+export function withoutReadded(before: ScopeExtraction, after: ScopeExtraction, change: string): ScopeExtraction {
+  const adds = change
+    .toLowerCase()
+    .split(/[.;\n]+/)
+    .filter((c) => !NOT_ADDED.test(c))
+    .flatMap((c) => ADDS.exec(c)?.[1]?.split(/,|\band\b/) ?? [])
+    .map((item) => ` ${item.trim()}`.replace(AFTER_ITEM, ""))
+    .filter((item) => item.trim() && !THEIRS.test(item));
+  if (!adds.length) return after;
+  const readded = (item: string) => {
+    const wanted = words(item).filter((w) => !LOOSE.has(w) && !/^\d+$/.test(w));
+    if (!wanted.length) return false;
+    return adds.some((c) => {
+      const said = new Set(words(c));
+      const kind = (w: string) => said.has(w) || (w === "network" && said.has("switch"));
+      return wanted.every(kind) && (LIGHTING.test(item.toLowerCase()) || !said.has("switch") || !LIGHTING.test(c));
+    });
+  };
+  const excluded = after.excluded_scope.filter((x) => !before.excluded_scope.includes(x) || !readded(x));
+  return excluded.length === after.excluded_scope.length ? after : { ...after, excluded_scope: excluded };
+}
