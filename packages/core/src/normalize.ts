@@ -191,6 +191,9 @@ function theaterOnly(systems: string[], requests: string[]): string[] {
  * folds "1 x wired smart doorbell camera" into the cameras (Zack's Britt and Bowen-Rees jobs,
  * 2026-10-13), and "smoke/CO detectors" are both smoke and CO detection.
  */
+/** Cable runs the request asks Livewire to pull, not ones already there ("existing Cat6", "no need for a new run"). */
+const CABLE_ASKED = /\b(?<!(existing|current|old|no) )(cat ?6|cat ?5e?|ethernet|data|network) (cabling|cable runs?|data runs?|runs?|wiring|wire)\b/;
+
 const REQUESTED_SYSTEMS: Array<[systems: string[], pattern: RegExp]> = [
   [["video_doorbell"], /\b((?<!(existing|current|old) )(video|smart|wired|wi-?fi|camera) door ?bells?|door ?bell cam(era)?s?)\b/],
   [["fire_detection", "co_detection"], SMOKE_CO_COMBO],
@@ -200,6 +203,9 @@ const REQUESTED_SYSTEMS: Array<[systems: string[], pattern: RegExp]> = [
   // screen, a 5.1 or 7.1 system, front LCR speakers.
   [["home_theater"], THEATER_GEAR],
   [["electrical_power"], POWER_GEAR],
+  // Cable the rep asks for prices the cable: "Add cat6 cabling assuming 100ft per camera" on a camera job changed nothing
+  // (Zack's Doyle job, 2026-12-23; Dillon's Frediani job, 2026-12-18: "3 cat 6 data runs to each camera").
+  [["structured_wiring"], CABLE_ASKED],
 ];
 
 const PREWIRE_DONE =

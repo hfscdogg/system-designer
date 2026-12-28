@@ -4597,3 +4597,32 @@ describe("weekly learn (2026-12-21)", () => {
     expect(roles(selection)).not.toContain("camera_poe_switch");
   });
 });
+
+// Weekly learn, 2026-12-28. Zack's Bob Doyle job (run_2ff937d1…, 2026-12-23): "Add cat6 cabling assuming 100ft per camera"
+// on a 4-camera job changed nothing (total 0%), as "3 cat 6 data runs to each camera" did on Dillon's Frediani job.
+describe("weekly learn (2026-12-28)", () => {
+  const none = { existing_equipment: { status: "none" as const, retained: [], removed_or_replaced: [] }, existing_detectors: "not_provided", project_type: null };
+  async function job(o: Parameters<typeof approvedScope>[0]) {
+    const patterns = await loadPatterns();
+    const { scope } = approvedScope({ ...none, ...o });
+    const pattern = selectPattern(scope.functional_systems, patterns)!;
+    return { scope, pattern, selection: materialize(scope, pattern) };
+  }
+  const doyle = ["4 Alarm.com dome cameras fed from 1 closet", "Alarm.com SVR", "1 switch", "1 WattBox"];
+
+  it("Bob Doyle: Cat6 cabling the rep asks for on a camera job is priced", async () => {
+    const without = await job({ client: "Bob Doyle", functional_systems: ["cameras"], requested_changes: doyle });
+    expect(without.selection.lines.some((l) => l.role === "cat6_cable")).toBe(false);
+    const asked = await job({ client: "Bob Doyle", functional_systems: ["cameras"], requested_changes: [...doyle, "Add cat6 cabling assuming 100ft per camera"] });
+    expect(asked.scope.functional_systems).toContain("structured_wiring");
+    expect(asked.selection.lines.some((l) => l.role === "cat6_cable")).toBe(true);
+    expect(asked.selection.lines.some((l) => l.role === "outdoor_camera")).toBe(true);
+  });
+
+  it("existing cable, or cable already in place, adds no cabling", async () => {
+    for (const said of ["Reuse the existing Cat6 runs to each camera", "Cat 6 will be prepared at desired camera locations. No need for a new run.", "All camera locations are prewired"]) {
+      const { scope } = await job({ functional_systems: ["cameras"], requested_changes: [...doyle, said] });
+      expect(scope.functional_systems).not.toContain("structured_wiring");
+    }
+  });
+});
